@@ -178,6 +178,7 @@ function analisarCotacao() {
     return Promise.resolve(null);
   }
   cotGuardarTexto(valor('cot-itens'));
+  var etq = etiquetaEscolhida('cot-etiqueta');
   var seq = ++COTACAO.seq;
   var btn = $('btn-cotacao');
   var prontos = [];
@@ -190,7 +191,7 @@ function analisarCotacao() {
       ? 'Conferindo os itens ' + (prontos.length + 1) + ' a ' + Math.min(prontos.length + COT_POR_PEDIDO, itens.length) + ' de ' + itens.length + '…'
       : 'Conferindo ' + itens.length + ' ' + plural(itens.length, 'item', 'itens') + ' nos catálogos…'));
     var parte = itens.slice(prontos.length, prontos.length + COT_POR_PEDIDO);
-    return apiPost('/api/busca/lote', { itens: parte.map(function (it) { return it.texto; }) }, { timeout: 120000 }).then(function (r) {
+    return apiPost('/api/busca/lote', { itens: parte.map(function (it) { return it.texto; }), etiqueta: etq || undefined }, { timeout: 120000 }).then(function (r) {
       var respostas = (r && r.itens) || [];
       parte.forEach(function (it, i) {
         var resp = respostas[i] || {};
@@ -202,7 +203,7 @@ function analisarCotacao() {
 
   return proximoLote().then(function (lista) {
     if (seq !== COTACAO.seq || !lista) return null;
-    COTACAO.resultado = { itens: lista, cortados: itens.cortados || 0 };
+    COTACAO.resultado = { itens: lista, cortados: itens.cortados || 0, etiqueta: etq };
     renderCotacao();
     return COTACAO.resultado;
   }).catch(function (err) {
@@ -300,6 +301,7 @@ function renderCotacao() {
     '<div class="cotacao-acoes">' +
     '<button type="button" class="btn btn-secondary btn-sm" data-acao="cot-planilha">' + ICONES.arquivo + 'Baixar planilha</button>' +
     '</div></div>');
+  if (r.etiqueta) partes.push(htmlFiltroAtivoEtiqueta(r.etiqueta, 'Conferir com todos os fornecedores', 'cot-sem-etiqueta'));
   if (r.cortados) {
     partes.push('<div class="banner info mb-4"><span>A lista tinha mais de ' + COT_MAX_ITENS + ' itens: conferi os primeiros ' + COT_MAX_ITENS +
       '. Apague-os da caixa e confira os outros ' + numero(r.cortados) + ' em seguida.</span></div>');

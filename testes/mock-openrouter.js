@@ -5,6 +5,7 @@
 // - responde em streaming (SSE) quando o pedido tem "stream": true, como o OpenRouter
 // - cenários: "eletrica-sul" (IA de imagem falha), "densa" (resposta cortada pelo limite de tokens),
 //   "lenta" (a IA trava no meio da resposta: o servidor devolve o que chegou e o navegador pede o resto)
+// - texto de site (prompt "extrai dados do SITE"): devolve os produtos do site falso cujo código aparece no texto
 // - POST /__reiniciar recomeça a cota; POST /__demora?ms=N deixa as respostas lentas (para ver a tela de progresso)
 // - /gemini/chat/completions simula o Google Gemini (API compatível com OpenAI): chave "chave-gemini"; chave errada = 400
 //   "API key not valid"; modelo "gemini-limite-dia" = 429 do limite diário do plano gratuito
@@ -53,6 +54,14 @@ function respostaLenta(texto) {
   const corte = completo.indexOf('"' + LINHAS_LENTA[4][0] + '"') + 3; // trava no meio da 5ª linha
   return { content: completo.slice(0, corte), fim: null, trava: true };
 }
+
+// Produtos do site falso (testes/site-falso.js)
+const PRODUTOS_SITE = [
+  { nome: 'Cabo Solar Fotovoltaico 4 mm²', codigo: 'SOL-4', bitola: '4 mm²', tensao: '1,8 kV CC', categoria: 'Cabos solares', norma: 'ABNT NBR 16612' },
+  { nome: 'Cabo Solar Fotovoltaico 6 mm²', codigo: 'SOL-6', bitola: '6 mm²', tensao: '1,8 kV CC', categoria: 'Cabos solares' },
+  { nome: 'Cabo Flexível 750 V 2,5 mm²', codigo: 'FLX-25', bitola: '2,5 mm²', tensao: '450/750 V', categoria: 'Cabos flexíveis' },
+  { nome: 'Cabo Solar Fotovoltaico 4 mm² Preto', codigo: 'SOL-4-PT', bitola: '4 mm²', marca: 'Solaris', preco: 'R$ 5,90', unidade: 'metro' }
+];
 
 // Páginas do catálogo de teste (o navegador envia "Página N de M")
 function paginaJSON(n) {
@@ -163,6 +172,13 @@ http.createServer((req, res) => {
     if (temImagem) {
       const n = parseInt((texto.match(/P[aá]gina (\d+)/) || [0, 1])[1], 10);
       return responder(res, j, '```json\n' + JSON.stringify(paginaJSON(n)) + '\n```', 'stop');
+    }
+    // texto do site do fornecedor (testes/site-falso.js): devolve os produtos cujo código aparece no texto
+    if (/extrai dados do SITE/.test(sistema)) {
+      const daPagina = PRODUTOS_SITE.filter(function (p) { return texto.indexOf(p.codigo) >= 0; });
+      return responder(res, j, JSON.stringify({
+        fornecedor: { nome: 'Solaris Cabos', especialidade: 'Fabricante de cabos fotovoltaicos e fios elétricos de baixa tensão' },
+        produtos: daPagina, resumo_pagina: 'Produtos do site da Solaris Cabos.' }), 'stop');
     }
     if (/extrai dados de cat/.test(sistema)) {
       return responder(res, j, JSON.stringify({ fornecedor: { telefone: '(11) 3333-4444' }, produtos: [

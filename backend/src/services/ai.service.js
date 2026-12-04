@@ -538,6 +538,16 @@ const PROMPT_TEXTO = 'Você extrai dados de catálogos técnicos de fornecedores
   '(lido por OCR ou copiado do PDF: pode ter erros de leitura e colunas de tabelas misturadas; reconstrua as tabelas com cuidado e não invente).\n\n' +
   'Devolva SOMENTE um objeto JSON válido neste formato:\n' + FORMATO_JSON + '\n\n' + REGRAS;
 
+const PROMPT_SITE = 'Você extrai dados do SITE de um fornecedor brasileiro (materiais elétricos, fios e cabos, EPI, ferramentas, hidráulica, ' +
+  'construção, informática e outros). Você recebe o TEXTO de páginas do site (início, produtos e contato), com menus, rodapés, banners e ' +
+  'textos de propaganda misturados.\n\nDevolva SOMENTE um objeto JSON válido neste formato:\n' + FORMATO_JSON + '\n\n' + REGRAS + '\n' +
+  'Regras do site:\n' +
+  '9. Ignore menus, links de navegação, redes sociais, avisos de cookies, notícias, vagas e textos institucionais.\n' +
+  '10. Produtos são os itens que o fornecedor VENDE. Se o site só mostra linhas ou categorias (sem itens com medida ou código), liste cada ' +
+  'linha como um produto, com "categoria" e uma "descricao" curta do que o site diz. Nunca invente medidas, códigos ou preços.\n' +
+  '11. Linhas "Produto: … | Código: … | Preço: …" vêm dos dados estruturados do site: use-as como estão.\n' +
+  '12. "fornecedor.especialidade": 1 frase com o que a empresa vende (ex.: "Fabricante de fios e cabos elétricos de baixa tensão").';
+
 // Prazos da leitura de catálogo: na Vercel (Fluid compute) a função pode durar até 300 s; o streaming devolve o que
 // já chegou se o prazo acabar (o navegador pede o resto). Fora da Vercel (Render/local) o prazo é maior.
 const PRAZO_EXTRACAO = parseInt(process.env.IA_PRAZO_EXTRACAO_MS || (NA_VERCEL ? '270000' : '600000'), 10);
@@ -595,8 +605,8 @@ async function estruturarTexto(texto, opcoes) {
       'Liste SOMENTE os produtos que vêm DEPOIS dele (não repita os anteriores).\n\n' + pedido;
   }
   const r = await chamarIA([
-    { role: 'system', content: PROMPT_TEXTO },
-    { role: 'user', content: pedido }
+    { role: 'system', content: opcoes.fonte === 'site' ? PROMPT_SITE : PROMPT_TEXTO },
+    { role: 'user', content: (opcoes.fonte === 'site' ? 'Texto do site do fornecedor:\n\n' : '') + pedido }
   ], {
     tarefa: 'texto', json: true, maxTokens: 8192, temperatura: 0, validar: validarExtracao, stream: true,
     prazoMs: PRAZO_EXTRACAO, paradoMs: PARADO_EXTRACAO, primeiroMs: PRIMEIRO_EXTRACAO, tentativas: TENTATIVAS_EXTRACAO, evitar: opcoes.evitar

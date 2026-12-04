@@ -1,6 +1,7 @@
 // src/services/busca.service.js — busca técnica por produto (medida, norma, código) + trechos de catálogo
 'use strict';
 var db = require('../utils/db');
+var etiquetas = require('./etiquetas.service');
 var T = require('../utils/texto');
 
 var LIMITE_CANDIDATOS = 5000;
@@ -139,6 +140,8 @@ async function buscar(consulta, usuarioId, opcoes) {
   var limiteProdutos = Math.min(Math.max(parseInt(opcoes.limiteProdutos, 10) || 30, 1), 100);
   var limiteFornecedores = Math.min(Math.max(parseInt(opcoes.limiteFornecedores, 10) || 10, 1), 50);
   var fornecedorId = opcoes.fornecedorId ? parseInt(opcoes.fornecedorId, 10) : null;
+  // etiqueta: só fornecedores marcados com ela (ex.: "Confiáveis", "Cabos SP")
+  var etiquetaId = opcoes.etiquetaId ? parseInt(opcoes.etiquetaId, 10) || null : null;
 
   var grupos = T.gruposBusca(consulta);
   var vazio = { consulta: consulta, termos: [], produtos: [], total_produtos: 0, fornecedores: [], resultados: [], total: 0,
@@ -157,8 +160,21 @@ async function buscar(consulta, usuarioId, opcoes) {
   var decisivos = grupos.filter(function (g) { return g.decisivo; });
   var padroes = padroesLike(opcoes.lote && decisivos.length ? [decisivos[0]] : grupos);
   var consultaNorm = T.normalizarBusca(consulta);
-  var filtroForn = fornecedorId ? ' AND f.id = $3' : '';
-  var params = fornecedorId ? [usuarioId, padroes, fornecedorId] : [usuarioId, padroes];
+  var params = [usuarioId, padroes];
+  var filtroForn = '';
+  if (fornecedorId) { params.push(fornecedorId); filtroForn += ' AND f.id = $' + params.length; }
+  if (etiquetaId) {
+    params.push(etiquetaId);
+    filtroForn += ' AND EXISTS (SELECT 1 FROM fornecedor_etiquetas fe WHERE fe.fornecedor_id = f.id AND fe.etiqueta_id = $' + params.length + ')';
+  }
+  // fornecedores do ramo (sem catálogo): os mesmos filtros, com a numeração própria
+  var paramsRel = [usuarioId];
+  var filtroRel = '';
+  if (fornecedorId) { paramsRel.push(fornecedorId); filtroRel += ' AND f.id = $' + paramsRel.length; }
+  if (etiquetaId) {
+    paramsRel.push(etiquetaId);
+    filtroRel += ' AND EXISTS (SELECT 1 FROM fornecedor_etiquetas fe WHERE fe.fornecedor_id = f.id AND fe.etiqueta_id = $' + paramsRel.length + ')';
+  }
   // Com medida na pergunta, os produtos que têm essa medida entram primeiro: o limite de candidatos nunca corta quem tem o item
   var paramsProd = params.slice();
   var ordemProd = '';
@@ -187,8 +203,7 @@ async function buscar(consulta, usuarioId, opcoes) {
     opcoes.lote ? { rows: [] } : db.query(
       'SELECT f.id, f.nome, f.observacoes, f.telefone, f.whatsapp, f.whatsapp_link, f.email,' +
       " (SELECT count(*) FROM catalogos c WHERE c.fornecedor_id = f.id AND c.status = 'processado')::int AS total_catalogos" +
-      ' FROM fornecedores f WHERE f.usuario_id = $1 AND f.ativo = 1' + (fornecedorId ? ' AND f.id = $2' : '') + ' LIMIT 3000',
-      fornecedorId ? [usuarioId, fornecedorId] : [usuarioId])
+      ' FROM fornecedores f WHERE f.usuario_id = $1 AND f.ativo = 1' + filtroRel + ' LIMIT 3000', paramsRel)
   ]);
 
   var linhasProd = resultados[0].rows;
@@ -286,11 +301,22 @@ async function buscar(consulta, usuarioId, opcoes) {
     });
     relacionados.sort(function (a, b) { return (b.score - a.score) || a.nome.localeCompare(b.nome, 'pt-BR'); });
   }
+  relacionados = relacionados.slice(0, 8);
+
+  // etiquetas de cada fornecedor do resultado (para a pessoa reconhecer de cara)
+  if (!opcoes.lote) {
+    var ids = fornecedores.map(function (f) { return f.fornecedor_id; }).concat(relacionados.map(function (f) { return f.id; }));
+    var mapa = ids.length ? await etiquetas.dosFornecedores(ids) : {};
+    fornecedores.forEach(function (f) { f.etiquetas = mapa[f.fornecedor_id] || []; });
+    relacionados.forEach(function (f) { f.etiquetas = mapa[f.id] || []; });
+    produtos.forEach(function (p) { p.fornecedor.etiquetas = mapa[p.fornecedor.id] || []; });
+  }
 
   return {
     consulta: consulta,
     termos: grupos.map(function (g) { return g.termo; }),
-    fornecedores_relacionados: relacionados.slice(0, 8),
+    fornecedores_relacionados: relacionados,
+    etiqueta_id: etiquetaId,
     produtos: produtos.slice(0, limiteProdutos),
     total_produtos: produtos.length,
     fornecedores: fornecedores,
@@ -316,14 +342,16 @@ function resumoDoItem(consulta, r) {
   return { consulta: consulta, tem: tem.slice(0, 20), parecidos: parecidos.slice(0, 6), citados: citados };
 }
 
-async function buscarLote(itens, usuarioId) {
+async function buscarLote(itens, usuarioId, opcoes) {
+  opcoes = opcoes || {};
   var totais = (await totaisDoUsuario(usuarioId)).rows[0] || { np: 0, nc: 0 };
   var saida = new Array(itens.length);
   var proximo = 0;
   async function trabalhador() {
     while (proximo < itens.length) {
       var i = proximo++;
-      saida[i] = resumoDoItem(itens[i], await buscar(itens[i], usuarioId, { lote: true, totais: totais, limiteProdutos: 1, limiteFornecedores: 50 }));
+      saida[i] = resumoDoItem(itens[i], await buscar(itens[i], usuarioId,
+        { lote: true, totais: totais, limiteProdutos: 1, limiteFornecedores: 50, etiquetaId: opcoes.etiquetaId }));
     }
   }
   await Promise.all([trabalhador(), trabalhador()]);

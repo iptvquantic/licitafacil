@@ -1,6 +1,7 @@
 // src/services/indexacao.service.js — grava catálogo, produtos e trechos; estruturação por IA em fila
 'use strict';
 const db = require('../utils/db');
+const etiquetas = require('./etiquetas.service');
 const T = require('../utils/texto');
 const leitor = require('./leitor.service');
 const extrator = require('./extrator.service');
@@ -216,7 +217,7 @@ function trechosImportacao(produtos, resumos, texto) {
   return trechos.filter(function (t) { return t && t.replace(/\s/g, '').length >= 10; }).slice(0, 8000);
 }
 
-const ORIGENS_IMPORTACAO = ['ia_visao', 'ia_texto', 'pdf_navegador', 'ocr_navegador', 'imagem_ocr', 'texto_colado'];
+const ORIGENS_IMPORTACAO = ['ia_visao', 'ia_texto', 'pdf_navegador', 'ocr_navegador', 'imagem_ocr', 'texto_colado', 'site'];
 const FORMATOS_PRONTOS = ['prompt_mestre', 'json', 'tabela'];
 
 // Salva um catálogo lido no navegador: cria o fornecedor (se preciso), o catálogo, os produtos e os trechos de busca
@@ -268,8 +269,13 @@ async function importarCatalogo(o) {
       trechos.map(function (t, i) { return [catalogoId, fornecedorId, t, i, T.normalizarBusca(t)]; }));
     let atualizados = [];
     if (!criado && o.completarFornecedor !== false) atualizados = await completarFornecedor(client, fornecedorId, detectado);
+    // etiquetas escolhidas na conferência: somam às que o fornecedor já tem
+    let etiquetasForn = [];
+    if (Array.isArray(o.etiquetas) && o.etiquetas.length) {
+      etiquetasForn = await etiquetas.definirDoFornecedor(usuarioId, fornecedorId, o.etiquetas, { modo: 'acrescentar', client: client });
+    }
     return { fornecedor_id: fornecedorId, catalogo_id: catalogoId, fornecedor_criado: criado, produtos: produtos.length,
-      trechos: trechos.length, fornecedor_atualizado: atualizados };
+      trechos: trechos.length, fornecedor_atualizado: atualizados, etiquetas: etiquetasForn };
   });
 }
 

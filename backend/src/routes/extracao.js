@@ -9,6 +9,7 @@ const indexacao = require('../services/indexacao.service');
 const extrator = require('../services/extrator.service');
 const leitor = require('../services/leitor.service');
 const ia = require('../services/ai.service');
+const site = require('../services/site.service');
 
 const router = express.Router();
 
@@ -96,11 +97,32 @@ router.post('/estruturar-bloco', limiteLeituraIA, async (req, res) => {
     if (texto.replace(/\s/g, '').length < 30) return res.status(400).json({ error: 'Texto curto demais.' });
     if (!ia.configurada()) return res.json(SEM_IA);
     const r = await ia.estruturarTexto(texto.slice(0, 16000), { contexto: String(req.body.contexto || '').slice(0, 300),
+      fonte: req.body.fonte === 'site' ? 'site' : '',
       evitar: Array.isArray(req.body.evitar) ? req.body.evitar.slice(0, 10).map(String) : [],
       continuarApos: String(req.body.continuar_apos || '').slice(0, 200) });
     res.json({ ok: true, produtos: r.produtos, fornecedor: r.fornecedor, resumo: r.resumo, modelo: r.modelo, ms: r.ms,
       incompleto: !!r.incompleto, ultimo: r.ultimo || '' });
   } catch (err) { respostaErroIA(res, err); }
+});
+
+// POST /api/extracao/site { url } — lê o site do fornecedor (início, produtos e contato) e devolve o texto de cada página,
+// os dados da empresa achados no próprio site e os catálogos em PDF ligados nele. A IA organiza depois, em blocos.
+// Site que não abre, sem texto ou endereço inválido é esperado: responde 200 com { ok:false, error, code } (como a IA),
+// para o navegador mostrar o motivo sem acusar erro de rede no console.
+const limiteSite = rateLimit({
+  windowMs: 60 * 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: function (req) { return 'site:' + (req.usuario ? req.usuario.id : 'anonimo'); }, // rota só com login
+  message: { error: 'Muitos sites lidos na última hora. Aguarde um pouco e tente de novo.' }
+});
+router.post('/site', limiteSite, async (req, res) => {
+  try {
+    const r = await site.lerSite(req.body && req.body.url);
+    res.json(r);
+  } catch (err) {
+    if (err.amigavel) return res.json({ ok: false, error: err.message, code: err.code });
+    console.error('Erro ao ler site:', err.message);
+    res.status(500).json({ error: 'Não consegui ler o site agora. Tente de novo.' });
+  }
 });
 
 // POST /api/extracao/fornecedor  { texto, fornecedor, nome_arquivo } — junta os dados do fornecedor achados no catálogo
@@ -140,7 +162,8 @@ router.post('/importar', async (req, res) => {
       resumos: req.body.resumos,
       completarFornecedor: req.body.completar_fornecedor !== false,
       infoIA: req.body.info_ia,
-      formato: req.body.formato
+      formato: req.body.formato,
+      etiquetas: req.body.etiquetas
     });
     res.status(201).json(Object.assign({ ok: true }, out));
   } catch (err) {

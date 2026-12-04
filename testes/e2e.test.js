@@ -485,6 +485,175 @@ async function salvarCatalogo(page, area) {
     await page.waitForSelector('#modal-fornecedor:not(.open)');
     await page.waitForFunction(() => /3333-4444/.test(document.getElementById('lista-fornecedores').textContent), null, { timeout: 10000 });
   }, page);
+  console.log('9b) Etiquetas (como as do WhatsApp Business)');
+  const linhaForn = nome => page.locator('#lista-fornecedores .tabela tbody tr', { hasText: nome });
+  await passo('criar etiquetas com nome e cor', async () => {
+    await page.click('#nav-fornecedores');
+    await page.waitForSelector('#filtro-etiquetas .etq-criar-primeira');
+    await page.click('#filtro-etiquetas .etq-criar-primeira');
+    await page.waitForSelector('#modal-etiquetas.open');
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'etq-nova-nome');
+    await page.fill('#etq-nova-nome', 'Cabos');
+    await page.click('#etq-nova-cores [data-cor="#3b82f6"]');
+    esperar(await page.getAttribute('#etq-nova-cores [data-cor="#3b82f6"]', 'aria-checked') === 'true', 'cor azul escolhida');
+    await page.click('#btn-criar-etiqueta');
+    await page.waitForSelector('#etq-lista .etq-item input[value="Cabos"]');
+    await page.fill('#etq-nova-nome', 'Preferidos');
+    await page.focus('#etq-nova-cores .etq-cor[tabindex="0"]');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter'); // Enter na paleta não cria nada sozinho
+    await page.click('#btn-criar-etiqueta');
+    await page.waitForSelector('#etq-lista .etq-item input[value="Preferidos"]');
+    esperar(await page.locator('#etq-lista .etq-item').count() === 2, 'deveria ter 2 etiquetas');
+    // renomear (Enter salva) e trocar a cor da primeira
+    const nomePref = page.locator('#etq-lista input[value="Preferidos"]');
+    await nomePref.fill('Favoritos');
+    await nomePref.press('Enter');
+    await page.waitForFunction(() => (ESTADO.etiquetas || []).some(e => e.nome === 'Favoritos'), null, { timeout: 10000 });
+    await page.locator('#etq-lista .etq-item').first().locator('[data-acao="etq-editar-cor"]').click();
+    await page.click('#etq-lista .etq-paleta [data-cor="#ec4899"]');
+    await page.waitForTimeout(700); // a cor é salva logo depois (várias setas = um pedido só)
+    const r = await page.evaluate(async () => (await apiGet('/api/etiquetas')).etiquetas.map(e => e.nome + ':' + e.cor).join(','));
+    esperar(r === 'Cabos:#ec4899,Favoritos:' + (await page.evaluate(() => ESTADO.etiquetas[1].cor)), 'no servidor: ' + r);
+    await page.screenshot({ path: path.join(FOTOS, '13b-etiquetas.png') });
+    await page.click('#modal-etiquetas .modal-footer [data-acao="fechar-modal"]');
+    await page.waitForSelector('#modal-etiquetas:not(.open)');
+    await page.waitForSelector('#filtro-etiquetas .etq-filtro[data-valor=""]');
+  }, page);
+  await passo('marcar fornecedores com etiquetas (e criar uma na hora)', async () => {
+    await linhaForn('Flex Fast').locator('[data-acao="etq-fornecedor"]').click();
+    await page.waitForSelector('#modal-etq-forn.open');
+    await page.click('#pick-etiquetas .etq-opcao:has-text("Cabos")');
+    await page.click('#pick-etiquetas .etq-opcao:has-text("Favoritos")');
+    await page.click('#btn-salvar-etq-forn');
+    await page.waitForSelector('#modal-etq-forn:not(.open)');
+    await page.waitForFunction(() => /Cabos[\s\S]*Favoritos/.test((document.querySelector('#lista-fornecedores .tabela tbody') || {}).textContent || ''), null, { timeout: 10000 });
+    await linhaForn('Energy').locator('[data-acao="etq-fornecedor"]').click();
+    await page.waitForSelector('#modal-etq-forn.open');
+    await page.click('#pick-etiquetas .etq-opcao:has-text("Cabos")');
+    await page.fill('#pick-etq-nova', 'Solar');
+    await page.press('#pick-etq-nova', 'Enter');
+    await page.waitForSelector('#pick-etiquetas .etq-opcao[aria-pressed="true"]:has-text("Solar")');
+    await page.click('#btn-salvar-etq-forn');
+    await page.waitForSelector('#modal-etq-forn:not(.open)');
+    await page.waitForFunction(() => document.querySelectorAll('#filtro-etiquetas .etq-filtro').length === 5, null, { timeout: 10000 }); // Todos, 3 etiquetas, Sem etiqueta
+    esperar(/Cabos[\s\S]*Solar/.test(await linhaForn('Energy').innerText()), 'chips na linha da Energy');
+    await page.screenshot({ path: path.join(FOTOS, '13c-fornecedores-etiquetas.png') });
+  }, page);
+  await passo('filtrar a lista pela etiqueta', async () => {
+    const linhas = () => page.locator('#lista-fornecedores .tabela tbody tr').count();
+    await page.click('#filtro-etiquetas .etq-filtro:has-text("Favoritos")');
+    await page.waitForFunction(() => document.querySelectorAll('#lista-fornecedores .tabela tbody tr').length === 1);
+    esperar(/Flex Fast/.test(await texto(page, '#lista-fornecedores .tabela tbody tr')), 'só a Flex Fast');
+    esperar(/1 de 3/.test(await texto(page, '#contagem-fornecedores')), 'contagem "1 de 3"');
+    await page.click('#filtro-etiquetas .etq-filtro:has-text("Cabos")');
+    await page.waitForFunction(() => document.querySelectorAll('#lista-fornecedores .tabela tbody tr').length === 2);
+    await page.click('#filtro-etiquetas .etq-filtro:has-text("Sem etiqueta")');
+    await page.waitForFunction(() => document.querySelectorAll('#lista-fornecedores .tabela tbody tr').length === 1);
+    esperar(/Distribuidora Paulista/.test(await texto(page, '#lista-fornecedores .tabela tbody tr')), 'sem etiqueta: Distribuidora');
+    await page.click('#filtro-etiquetas .etq-filtro[data-valor=""]');
+    await page.waitForFunction(() => document.querySelectorAll('#lista-fornecedores .tabela tbody tr').length === 3);
+    await page.fill('#filtro-fornecedores', 'solar');
+    await page.waitForFunction(() => document.querySelectorAll('#lista-fornecedores .tabela tbody tr').length === 1);
+    esperar(/Energy/.test(await texto(page, '#lista-fornecedores .tabela tbody tr')), 'filtro de texto acha pelo nome da etiqueta');
+    await page.fill('#filtro-fornecedores', '');
+    await page.waitForFunction(() => document.querySelectorAll('#lista-fornecedores .tabela tbody tr').length === 3, null, { timeout: 5000 });
+    esperar(await linhas() === 3, 'volta a 3');
+  }, page);
+  await passo('detalhe mostra as etiquetas e o formulário troca', async () => {
+    await linhaForn('Flex Fast').locator('[data-acao="ver-fornecedor"]').first().click();
+    await page.waitForSelector('#det-header .forn-etqs');
+    esperar(/Cabos[\s\S]*Favoritos/.test(await texto(page, '#det-header .forn-etqs')), 'chips no cabeçalho');
+    await page.click('#det-header [data-acao="editar-fornecedor"]');
+    await page.waitForSelector('#modal-fornecedor.open');
+    esperar(await page.locator('#forn-etiquetas .etq-opcao[aria-pressed="true"]').count() === 2, 'formulário com as 2 marcadas');
+    await page.click('#forn-etiquetas .etq-opcao:has-text("Favoritos")');
+    await page.click('#btn-salvar-fornecedor');
+    await page.waitForSelector('#modal-fornecedor:not(.open)');
+    await page.waitForFunction(() => { const t = (document.querySelector('#det-header .forn-etqs') || {}).textContent || ''; return /Cabos/.test(t) && !/Favoritos/.test(t); }, null, { timeout: 10000 });
+  }, page);
+  await passo('buscar só nos fornecedores com a etiqueta', async () => {
+    await page.click('#nav-busca');
+    await page.waitForSelector('#busca-etq-area:not(.hidden)');
+    await page.selectOption('#busca-etiqueta', { label: 'Solar' });
+    await page.fill('#campo-busca', 'cabo PP 3x2,5mm');
+    await page.click('#btn-buscar');
+    await page.waitForSelector('#resultados .filtro-ativo');
+    const t = await texto(page, '#resultados');
+    esperar(/Só fornecedores com a etiqueta/.test(t) && !/Flex Fast/.test(t), 'filtrado pela etiqueta Solar: ' + t.slice(0, 300));
+    await page.click('#resultados [data-acao="busca-sem-etiqueta"]');
+    await page.waitForFunction(() => !document.querySelector('#resultados .filtro-ativo') && /Flex Fast/.test(document.getElementById('resultados').textContent), null, { timeout: 15000 });
+    esperar(await page.inputValue('#busca-etiqueta') === '', 'volta para "Todos"');
+    esperar(await page.locator('#resultados .rf-topo .etq').count() >= 1, 'etiquetas ao lado do nome no resultado');
+    await page.screenshot({ path: path.join(FOTOS, '13d-busca-etiquetas.png') });
+  }, page);
+  await passo('excluir etiqueta (o fornecedor continua)', async () => {
+    await page.click('#nav-fornecedores');
+    await page.waitForSelector('#filtro-etiquetas .etq-gerenciar');
+    await page.click('#filtro-etiquetas .etq-gerenciar');
+    await page.waitForSelector('#modal-etiquetas.open');
+    const item = page.locator('#etq-lista .etq-item', { has: page.locator('input[value="Solar"]') });
+    await item.locator('[data-acao="etq-excluir"]').click();
+    await page.waitForSelector('#etq-lista .etq-item.excluindo');
+    esperar(/Ela sai de 1 fornecedor/.test(await texto(page, '#etq-lista .etq-item.excluindo')), 'confirmação diz quantos fornecedores');
+    await page.click('#etq-lista [data-acao="etq-excluir-sim"]');
+    await page.waitForFunction(() => document.querySelectorAll('#etq-lista .etq-item').length === 2, null, { timeout: 10000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#modal-etiquetas:not(.open)');
+    esperar(!/Solar/.test(await linhaForn('Energy').innerText()), 'chip some da Energy');
+    esperar(await page.locator('#lista-fornecedores .tabela tbody tr').count() === 3, 'fornecedores continuam');
+  }, page);
+
+  console.log('9c) Ler o site do fornecedor');
+  await passo('site sem texto mostra o motivo', async () => {
+    await page.click('#nav-importar');
+    await page.waitForSelector('#secao-importar:not(.hidden)');
+    await page.fill('#site-url-importar', 'http://127.0.0.1:4020/vazio/');
+    await page.click('#secao-importar .site-form [type="submit"]');
+    await page.waitForSelector('#imp-trabalho-importar .banner.erro', { timeout: 60000 });
+    esperar(/quase não tem texto/.test(await texto(page, '#imp-trabalho-importar')), 'mensagem do site vazio');
+    esperar(await page.locator('#imp-entrada-importar').isVisible(), 'a entrada volta a aparecer');
+  }, page);
+  await passo('cola o site e ele faz o resto (fornecedor, produtos, PDF e etiqueta)', async () => {
+    await page.fill('#site-url-importar', 'http://127.0.0.1:4020/');
+    await page.press('#site-url-importar', 'Enter');
+    await page.waitForSelector('#imp-trabalho-importar .site-lendo');
+    await page.waitForSelector('#imp-btn-salvar', { timeout: 120000 });
+    const t = await texto(page, '#imp-trabalho-importar');
+    esperar(/Encontrei 4 produtos/.test(t) && /SOL-6/.test(t) && /FLX-25/.test(t), 'conferência: ' + t.slice(0, 400));
+    esperar(await page.inputValue('#imp-f-nome') === 'Solaris Cabos Elétricos Ltda' && await page.inputValue('#imp-f-cnpj') === '11.444.777/0001-61', 'dados da empresa do site');
+    esperar(/catalogo-solaris-2026|catálogo completo/i.test(await texto(page, '#imp-trabalho-importar .site-pdfs')), 'link do PDF do site');
+    await page.click('#imp-etiquetas .etq-opcao:has-text("Cabos")');
+    await page.screenshot({ path: path.join(FOTOS, '13e-site-conferencia.png'), fullPage: true });
+    const fim = await salvarCatalogo(page, '#imp-trabalho-importar');
+    esperar(/4 produtos salvos/.test(fim) && /dados do site/.test(fim) && /Etiquetas: Cabos/.test(fim), 'concluído: ' + fim);
+  }, page);
+  await passo('o fornecedor do site entra na lista, com a etiqueta, e os produtos na busca', async () => {
+    await page.click('#nav-fornecedores');
+    await page.waitForFunction(() => document.querySelectorAll('#lista-fornecedores .tabela tbody tr').length === 4, null, { timeout: 10000 });
+    esperar(/Cabos/.test(await linhaForn('Solaris').innerText()), 'Solaris com a etiqueta Cabos');
+    await linhaForn('Solaris').locator('[data-acao="ver-fornecedor"]').first().click();
+    await page.click('#aba-catalogos');
+    await page.waitForSelector('#lista-catalogos .cat-item');
+    esperar(/Site 127\.0\.0\.1/.test(await texto(page, '#lista-catalogos')), 'catálogo "Site …"');
+    // aba Adicionar → "Ler o site": o campo já vem com o site cadastrado (Energy tem site; o do teste local é um IP, que não é guardado)
+    await page.click('#nav-fornecedores');
+    await page.waitForSelector('#lista-fornecedores .tabela tbody tr');
+    await linhaForn('Energy').locator('[data-acao="ver-fornecedor"]').first().click();
+    await page.waitForSelector('#det-header .forn-nome-big');
+    await page.click('#aba-adicionar');
+    await page.click('#painel-adicionar [data-modo="site"]');
+    await page.waitForSelector('#entrada-site:not(.hidden)');
+    esperar(/energycondutores/.test(await page.inputValue('#site-url-fornecedor')), 'campo do site já vem com o site do fornecedor');
+    await page.click('#painel-adicionar [data-modo="arquivo"]');
+    await page.click('#nav-busca');
+    await page.fill('#campo-busca', 'cabo solar 6mm');
+    await page.click('#btn-buscar');
+    await page.waitForFunction(() => /Solaris/.test(document.getElementById('resultados').textContent), null, { timeout: 15000 });
+    await page.click('#nav-fornecedores'); // o próximo passo recarrega a página e espera a lista de fornecedores
+    await page.waitForSelector('#secao-fornecedores:not(.hidden) #lista-fornecedores .tabela');
+  }, page);
+
   await passo('tema e tamanho do texto', async () => {
     await page.click('.topbar [data-acao="tema"][data-valor="light"]');
     esperar(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'tema claro');
@@ -522,6 +691,7 @@ async function salvarCatalogo(page, area) {
   console.log('10) Exclusões');
   await passo('excluir catálogo pelo modal de confirmação', async () => {
     await page.click('#nav-fornecedores');
+    await page.waitForSelector('#lista-fornecedores .tabela tbody tr');
     await page.locator('#lista-fornecedores .tabela tbody tr', { hasText: 'Flex Fast' }).locator('[data-acao="ver-fornecedor"]').first().click();
     await page.click('#aba-catalogos');
     await page.waitForSelector('#lista-catalogos .cat-item');
@@ -632,7 +802,7 @@ async function salvarCatalogo(page, area) {
   await passo('excluir fornecedores até a lista ficar vazia', async () => {
     await page.goto(SITE + '/#fornecedores');
     await page.waitForSelector('#lista-fornecedores .tabela');
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       const n = await page.locator('#lista-fornecedores .tabela tbody tr').count();
       await page.locator('#lista-fornecedores .tabela [data-acao="excluir-fornecedor"]').first().click();
       await page.click('#btn-confirmar-ok');

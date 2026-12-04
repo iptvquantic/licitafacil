@@ -26,7 +26,7 @@ router.get('/stats', async (req, res) => {
   }
 });
 
-// POST /api/busca { consulta, limite, fornecedor_id }
+// POST /api/busca { consulta, limite, fornecedor_id, etiqueta }
 router.post('/', requireAcesso, async (req, res) => {
   try {
     const consulta = String(req.body.consulta || '').trim().slice(0, 300); // cabe a linha inteira de um edital
@@ -34,7 +34,8 @@ router.post('/', requireAcesso, async (req, res) => {
     const out = await buscar(consulta, req.usuario.id, {
       limiteProdutos: req.body.limite_produtos || 40,
       limiteFornecedores: req.body.limite || 10,
-      fornecedorId: req.body.fornecedor_id || null
+      fornecedorId: req.body.fornecedor_id || null,
+      etiquetaId: req.body.etiqueta || null
     });
     res.json(out);
   } catch (err) {
@@ -50,7 +51,7 @@ router.post('/lote', requireAcesso, async (req, res) => {
     const itens = (Array.isArray(req.body.itens) ? req.body.itens : []).slice(0, 40)
       .map(function (v) { return typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, 300) : ''; });
     if (!itens.some(function (v) { return v.length >= 2; })) return res.status(400).json({ error: 'Informe pelo menos um item.' });
-    res.json({ itens: await buscarLote(itens, req.usuario.id) });
+    res.json({ itens: await buscarLote(itens, req.usuario.id, { etiquetaId: req.body.etiqueta || null }) });
   } catch (err) {
     console.error('Erro na cotação em lista:', err.message);
     res.status(500).json({ error: 'Erro ao conferir os itens. Tente de novo.' });

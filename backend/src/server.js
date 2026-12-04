@@ -12,7 +12,7 @@ const { query } = require('./utils/db');
 const { migrar } = require('./utils/migrar');
 const indexacao = require('./services/indexacao.service');
 
-const VERSAO = '3.6.2';
+const VERSAO = '3.7.0';
 process.env.APP_VERSION = VERSAO;
 
 const app = express();
@@ -112,6 +112,7 @@ const apiLimiter = rateLimit({
 
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/fornecedores', apiLimiter, require('./routes/fornecedores'));
+app.use('/api/etiquetas', apiLimiter, require('./routes/etiquetas'));
 app.use('/api/busca', apiLimiter, require('./routes/busca'));
 app.use('/api/extracao', apiLimiter, require('./routes/extracao'));
 app.use('/api/admin', apiLimiter, require('./routes/admin'));

@@ -7,6 +7,7 @@ const { requireAuth, requireAcessoEscrita } = require('../middleware/auth');
 const indexacao = require('../services/indexacao.service');
 const extrator = require('../services/extrator.service');
 const { deleteFile } = require('../services/storage.service');
+const etiquetas = require('../services/etiquetas.service');
 
 const router = express.Router();
 
@@ -75,14 +76,24 @@ router.get('/', async (req, res) => {
     let where = 'WHERE f.usuario_id = $1 AND f.ativo = 1';
     if (busca) {
       params.push('%' + busca.replace(/[\\%_]/g, '\\$&') + '%');
-      where += ' AND (f.nome ILIKE $2 OR f.email ILIKE $2 OR f.telefone ILIKE $2 OR f.whatsapp ILIKE $2 OR f.observacoes ILIKE $2 OR f.cnpj ILIKE $2 OR f.site ILIKE $2)';
+      const n = '$' + params.length;
+      where += ' AND (f.nome ILIKE ' + n + ' OR f.email ILIKE ' + n + ' OR f.telefone ILIKE ' + n + ' OR f.whatsapp ILIKE ' + n +
+        ' OR f.observacoes ILIKE ' + n + ' OR f.cnpj ILIKE ' + n + ' OR f.site ILIKE ' + n + ')';
+    }
+    const etiqueta = String(req.query.etiqueta || '').trim();
+    if (etiqueta === 'sem') {
+      where += ' AND NOT EXISTS (SELECT 1 FROM fornecedor_etiquetas fe WHERE fe.fornecedor_id = f.id)';
+    } else if (/^\d{1,9}$/.test(etiqueta)) {
+      params.push(parseInt(etiqueta, 10));
+      where += ' AND EXISTS (SELECT 1 FROM fornecedor_etiquetas fe WHERE fe.fornecedor_id = f.id AND fe.etiqueta_id = $' + params.length + ')';
     }
     const [dados, total] = await Promise.all([
       query(
         'SELECT f.id, f.nome, f.email, f.telefone, f.whatsapp, f.whatsapp_link, f.observacoes, f.cnpj, f.site, f.endereco, f.criado_em, f.atualizado_em,' +
         " (SELECT count(*) FROM catalogos c WHERE c.fornecedor_id = f.id AND c.status = 'processado')::int AS total_catalogos," +
         ' (SELECT count(*) FROM chunks ch WHERE ch.fornecedor_id = f.id)::int AS total_chunks,' +
-        ' (SELECT count(*) FROM produtos p WHERE p.fornecedor_id = f.id)::int AS total_produtos' +
+        ' (SELECT count(*) FROM produtos p WHERE p.fornecedor_id = f.id)::int AS total_produtos,' +
+        ' ' + etiquetas.SQL_ETIQUETAS_DO_FORNECEDOR + ' AS etiquetas' +
         ' FROM fornecedores f ' + where + ' ORDER BY lower(f.nome) ASC' +
         ' LIMIT ' + porPagina + ' OFFSET ' + ((pagina - 1) * porPagina), params),
       query('SELECT count(*)::int AS total FROM fornecedores f ' + where, params)
@@ -105,6 +116,8 @@ router.post('/', upload.single('catalogo'), async (req, res) => {
       ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *',
       [req.usuario.id, d.nome, d.email, d.telefone, d.whatsapp, d.whatsapp_link, d.observacoes, d.cnpj, d.site, d.endereco]);
     const fornecedor = r.rows[0];
+    fornecedor.etiquetas = Array.isArray(req.body.etiquetas)
+      ? await etiquetas.definirDoFornecedor(req.usuario.id, fornecedor.id, req.body.etiquetas) : [];
     let catalogo = null;
     if (req.file) {
       try {
@@ -131,7 +144,8 @@ router.get('/:id', async (req, res) => {
       ' (SELECT count(*) FROM produtos WHERE catalogo_id = catalogos.id)::int AS produtos_gravados' +
       ' FROM catalogos WHERE fornecedor_id = $1 ORDER BY criado_em DESC', [req.params.id]);
     const total = await query('SELECT count(*)::int AS n FROM produtos WHERE fornecedor_id = $1', [req.params.id]);
-    res.json(Object.assign({}, f.rows[0], { catalogos: cats.rows, total_produtos: total.rows[0].n }));
+    const etq = await etiquetas.dosFornecedores([f.rows[0].id]);
+    res.json(Object.assign({}, f.rows[0], { catalogos: cats.rows, total_produtos: total.rows[0].n, etiquetas: etq[f.rows[0].id] || [] }));
   } catch (err) {
     console.error('Erro ao buscar fornecedor:', err.message);
     res.status(500).json({ error: 'Erro ao carregar o fornecedor' });
@@ -203,10 +217,25 @@ router.put('/:id', async (req, res) => {
       ' WHERE id = $10 AND usuario_id = $11 AND ativo = 1 RETURNING *',
       [d.nome, d.email, d.telefone, d.whatsapp, d.whatsapp_link, d.observacoes, d.cnpj, d.site, d.endereco, req.params.id, req.usuario.id]);
     if (!r.rows.length) return res.status(404).json({ error: 'Fornecedor não encontrado' });
-    res.json({ ok: true, fornecedor: r.rows[0] });
+    const fornecedor = r.rows[0];
+    if (Array.isArray(req.body.etiquetas)) fornecedor.etiquetas = await etiquetas.definirDoFornecedor(req.usuario.id, fornecedor.id, req.body.etiquetas);
+    else fornecedor.etiquetas = (await etiquetas.dosFornecedores([fornecedor.id]))[fornecedor.id] || [];
+    res.json({ ok: true, fornecedor: fornecedor });
   } catch (err) {
     console.error('Erro ao atualizar fornecedor:', err.message);
     res.status(500).json({ error: 'Erro ao salvar o fornecedor' });
+  }
+});
+
+// PUT /api/fornecedores/:id/etiquetas { etiquetas: [ids] } — troca as etiquetas do fornecedor
+router.put('/:id/etiquetas', async (req, res) => {
+  try {
+    if (!Array.isArray(req.body.etiquetas)) return res.status(400).json({ error: 'Informe a lista de etiquetas.' });
+    res.json({ ok: true, etiquetas: await etiquetas.definirDoFornecedor(req.usuario.id, req.params.id, req.body.etiquetas) });
+  } catch (err) {
+    if (err.amigavel) return res.status(err.status).json({ error: err.message });
+    console.error('Erro ao etiquetar fornecedor:', err.message);
+    res.status(500).json({ error: 'Não foi possível salvar as etiquetas' });
   }
 });
 

@@ -25,7 +25,10 @@ var ESTADO = {
   importacao: null,
   capacidades: null,
   capacidadesEm: 0,
-  organizando: null
+  organizando: null,
+  etiquetas: [],
+  etiquetasCarregadas: false,
+  filtroEtiqueta: ''
 };
 
 var TITULOS = { busca: 'Buscar produtos', cotacao: 'Cotação em lista', importar: 'Importar catálogo', fornecedores: 'Fornecedores', detalhe: 'Fornecedor', config: 'Configurações', admin: 'Painel do dono' };
@@ -33,7 +36,8 @@ var NOMES_PLANO = { trial: 'Teste grátis', mensal: 'Mensal', trimestral: 'Trime
 var ORIGENS = {
   texto_colado: 'Texto colado', pdf_navegador: 'PDF lido no navegador', ocr_navegador: 'PDF escaneado (OCR)',
   imagem_ocr: 'Foto (OCR)', pdf_servidor: 'PDF lido no servidor', reprocessado: 'Relido', ia: 'Organizado pela IA',
-  ia_visao: 'Lido pela IA (imagem das páginas)', ia_texto: 'Texto organizado pela IA', manual: 'Cadastrados à mão'
+  ia_visao: 'Lido pela IA (imagem das páginas)', ia_texto: 'Texto organizado pela IA', manual: 'Cadastrados à mão',
+  site: 'Site do fornecedor'
 };
 var FORMATOS = { prompt_mestre: 'Prompt Mestre', json: 'JSON', tabela: 'Tabela', texto: 'Texto livre', ia: 'Organizado pela IA' };
 var IA_ATIVA = ['na_fila', 'estruturando'];
@@ -71,6 +75,8 @@ var ICONES = {
   alerta: svg('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
   info: svg('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'),
   menu: svg('<path d="M3 6h18M3 12h18M3 18h18"/>'),
+  etiqueta: svg('<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1.5"/>'),
+  globo: svg('<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>'),
   voltar: svg('<polyline points="15 18 9 12 15 6"/>', ' stroke-width="2.6"'),
   avancar: svg('<polyline points="9 18 15 12 9 6"/>', ' stroke-width="2.6"')
 };
@@ -357,7 +363,7 @@ function rotear() {
   if (secao === 'busca') entrarBusca();
   else if (secao === 'cotacao') mostrarCotacao();
   else if (secao === 'importar') mostrarImportacao('importar');
-  else if (secao === 'fornecedores') carregarFornecedores();
+  else if (secao === 'fornecedores') { carregarFornecedores(); carregarEtiquetas(); } // etiquetas e contagens frescas (outro aparelho)
   else if (secao === 'config') renderConfig();
   else if (secao === 'admin') carregarAdmin();
 }
@@ -504,8 +510,9 @@ function buscar(opcoes) {
   var seq = ++ESTADO.buscaSeq;
   var btn = $('btn-buscar');
   setLoading(btn, true, 'Buscando…');
+  var etq = etiquetaEscolhida('busca-etiqueta');
   html('resultados', carregando('Procurando “' + q + '” nos catálogos…'));
-  return apiPost('/api/busca', { consulta: q, limite: 30, limite_produtos: 100 }, { timeout: 60000 }).then(function (r) {
+  return apiPost('/api/busca', { consulta: q, limite: 30, limite_produtos: 100, etiqueta: etq || undefined }, { timeout: 60000 }).then(function (r) {
     if (seq !== ESTADO.buscaSeq) return null;
     renderResultados(r, q);
     guardarRecente(q);
@@ -657,7 +664,7 @@ function htmlLinhaFornecedor(f, q, prods, re, modo) {
   }
   return '<li class="res-forn-item' + (modo ? ' ' + modo : '') + '">' +
     '<div class="rf-info"><div class="rf-topo"><button type="button" class="link-btn rf-nome" data-acao="ver-fornecedor" data-id="' + esc(id) + '">' + esc(f.nome) + '</button>' +
-      selo + '</div>' + corpo + '</div>' +
+      selo + htmlEtiquetas(f.etiquetas, 4) + '</div>' + corpo + '</div>' +
     '<div class="rf-lado">' + htmlContatos(f, { emailCurto: true, produto: exemplo || q }) + acoes + '</div>' +
     '</li>';
 }
@@ -682,6 +689,14 @@ function renderResultados(r, q) {
   fornecedores.forEach(function (f) { jaMostrados[f.fornecedor_id] = 1; });
   var relacionados = (r.fornecedores_relacionados || []).filter(function (f) { return !jaMostrados[f.id]; });
   ESTADO.cotacao = tem.length ? { q: q, fornecedores: tem, porForn: porForn } : null;
+  var etqFiltro = r.etiqueta_id ? acharEtiqueta(r.etiqueta_id) : null;
+  var notaEtq = etqFiltro ? htmlFiltroAtivoEtiqueta(etqFiltro.id, 'Buscar em todos', 'busca-sem-etiqueta') : '';
+  if (etqFiltro && !produtos.length && !citados.length && !tem.length && !parecidos.length) {
+    html('resultados', '<div class="fade-in">' + notaEtq + caixaVazia(ICONES.busca, 'Nenhum fornecedor com a etiqueta “' + etqFiltro.nome + '” tem “' + q + '”',
+      'A busca olhou só os fornecedores com essa etiqueta. Busque em todos para ver quem mais tem.',
+      '<button type="button" class="btn btn-primary" data-acao="busca-sem-etiqueta">' + ICONES.busca + 'Buscar em todos os fornecedores</button>') + '</div>');
+    return;
+  }
   if (!produtos.length && !citados.length && !tem.length && !parecidos.length) {
     if (relacionados.length) {
       html('resultados', '<div class="fade-in"><div class="veredito-bloco"><h3 class="veredito nao">Nenhum fornecedor cadastrado tem “' + esc(q) + '” no catálogo</h3>' +
@@ -697,7 +712,7 @@ function renderResultados(r, q) {
       '<button type="button" class="btn btn-primary" data-acao="ir" data-secao="importar">' + ICONES.enviar + 'Importar catálogo</button>'));
     return;
   }
-  var partes = [];
+  var partes = notaEtq ? [notaEtq] : [];
   if (tem.length) {
     var n = Math.max(tem.length, r.total_com_item || 0);
     partes.push('<div class="quem-tem mb-4"><div class="veredito-bloco"><h3 class="veredito sim">' + numero(n) + ' ' +
@@ -778,11 +793,15 @@ function carregarFornecedores() {
 function renderFornecedores() {
   var filtro = normalizar(valor('filtro-fornecedores'));
   var lista = ESTADO.fornecedores.filter(function (f) {
+    if (!passaFiltroEtiqueta(f)) return false;
     if (!filtro) return true;
-    return normalizar([f.nome, f.email, f.telefone, f.whatsapp, f.observacoes, f.cnpj, f.site].join(' ')).indexOf(filtro) >= 0;
+    var nomesEtq = etiquetasAtuais(f.etiquetas).map(function (e) { return e.nome; }).join(' ');
+    return normalizar([f.nome, f.email, f.telefone, f.whatsapp, f.observacoes, f.cnpj, f.site, nomesEtq].join(' ')).indexOf(filtro) >= 0;
   });
   var total = ESTADO.fornecedores.length;
-  $('contagem-fornecedores').textContent = total ? (filtro ? lista.length + ' de ' + total : total + ' ' + plural(total, 'fornecedor', 'fornecedores')) : '';
+  var filtrando = !!(filtro || ESTADO.filtroEtiqueta);
+  $('contagem-fornecedores').textContent = total ? (filtrando ? lista.length + ' de ' + total : total + ' ' + plural(total, 'fornecedor', 'fornecedores')) : '';
+  renderFiltroEtiquetas();
   if (!total) {
     html('lista-fornecedores', caixaVazia(ICONES.predio, 'Nenhum fornecedor ainda',
       'Comece pelo catálogo: a IA lê o PDF, cadastra o fornecedor e organiza os produtos. Você confere antes de salvar.',
@@ -791,28 +810,39 @@ function renderFornecedores() {
     return;
   }
   if (!lista.length) {
-    html('lista-fornecedores', caixaVazia(ICONES.busca, 'Nenhum fornecedor com esse filtro', 'Confira o que foi digitado ou limpe o filtro.'));
+    var etqAtiva = ESTADO.filtroEtiqueta && ESTADO.filtroEtiqueta !== 'sem' ? acharEtiqueta(ESTADO.filtroEtiqueta) : null;
+    html('lista-fornecedores', ESTADO.filtroEtiqueta && !filtro
+      ? caixaVazia(ICONES.etiqueta, etqAtiva ? 'Nenhum fornecedor com a etiqueta “' + etqAtiva.nome + '”' : 'Todos os fornecedores têm etiqueta',
+        etqAtiva ? 'Marque fornecedores com esta etiqueta pelo botão de etiqueta de cada um.' : 'Nenhum fornecedor está sem etiqueta.',
+        '<button type="button" class="btn btn-secondary" data-acao="etq-filtrar" data-valor="">Ver todos</button>')
+      : caixaVazia(ICONES.busca, 'Nenhum fornecedor com esse filtro', 'Confira o que foi digitado ou limpe o filtro.' +
+        (ESTADO.filtroEtiqueta ? ' A lista também está filtrada por etiqueta.' : ''),
+        ESTADO.filtroEtiqueta ? '<button type="button" class="btn btn-secondary" data-acao="etq-filtrar" data-valor="">Ver todas as etiquetas</button>' : ''));
     return;
   }
   var linhas = lista.map(function (f) {
     return '<tr>' +
       '<td><button type="button" class="link-btn cell-nome" data-acao="ver-fornecedor" data-id="' + esc(f.id) + '">' + esc(f.nome) + '</button>' +
+        (f.etiquetas && f.etiquetas.length ? '<div class="cell-etqs">' + htmlEtiquetas(f.etiquetas) + '</div>' : '') +
         (f.observacoes ? '<div class="cell-sub">' + esc(truncate(f.observacoes, 90)) + '</div>' : '') + '</td>' +
       '<td>' + htmlContatos(f, { compacto: true }) + '</td>' +
       '<td class="centro"><span class="badge ' + (f.total_produtos ? 'badge-green' : 'badge-gray') + '">' + numero(f.total_produtos) + '</span></td>' +
       '<td class="centro"><span class="badge ' + (f.total_catalogos ? 'badge-blue' : 'badge-gray') + '">' + numero(f.total_catalogos) + '</span></td>' +
       '<td class="acoes">' +
         '<button type="button" class="btn btn-primary btn-sm" data-acao="ver-fornecedor" data-id="' + esc(f.id) + '">Abrir</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" data-acao="etq-fornecedor" data-id="' + esc(f.id) + '" aria-label="Etiquetas de ' + esc(f.nome) + '" title="Etiquetas">' + ICONES.etiqueta + '</button>' +
         '<button type="button" class="btn btn-secondary btn-sm" data-acao="editar-fornecedor" data-id="' + esc(f.id) + '" aria-label="Editar ' + esc(f.nome) + '">' + ICONES.editar + '</button>' +
         '<button type="button" class="btn btn-danger btn-sm" data-acao="excluir-fornecedor" data-id="' + esc(f.id) + '" aria-label="Excluir ' + esc(f.nome) + '">' + ICONES.lixo + '</button>' +
       '</td></tr>';
   }).join('');
   var cards = lista.map(function (f) {
     return '<div class="p-card"><div class="topo"><div><button type="button" class="link-btn prod-nome" data-acao="ver-fornecedor" data-id="' + esc(f.id) + '">' + esc(f.nome) + '</button>' +
+      (f.etiquetas && f.etiquetas.length ? '<div class="cell-etqs">' + htmlEtiquetas(f.etiquetas) + '</div>' : '') +
       (f.observacoes ? '<div class="cell-sub">' + esc(truncate(f.observacoes, 90)) + '</div>' : '') + '</div>' +
       '<span class="badge ' + (f.total_produtos ? 'badge-green' : 'badge-gray') + '">' + numero(f.total_produtos) + ' ' + plural(f.total_produtos, 'produto', 'produtos') + '</span></div>' +
       htmlContatos(f, { compacto: false }) +
-      '<div class="flex gap-2"><button type="button" class="btn btn-primary btn-sm" data-acao="ver-fornecedor" data-id="' + esc(f.id) + '">Abrir</button>' +
+      '<div class="flex gap-2" style="flex-wrap:wrap"><button type="button" class="btn btn-primary btn-sm" data-acao="ver-fornecedor" data-id="' + esc(f.id) + '">Abrir</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" data-acao="etq-fornecedor" data-id="' + esc(f.id) + '">' + ICONES.etiqueta + 'Etiquetas</button>' +
       '<button type="button" class="btn btn-secondary btn-sm" data-acao="editar-fornecedor" data-id="' + esc(f.id) + '">' + ICONES.editar + 'Editar</button>' +
       '<button type="button" class="btn btn-danger btn-sm" data-acao="excluir-fornecedor" data-id="' + esc(f.id) + '">' + ICONES.lixo + 'Excluir</button></div></div>';
   }).join('');
@@ -845,8 +875,12 @@ function abrirModalFornecedor(id) {
   $('forn-site').value = f ? (f.site || '') : '';
   $('forn-endereco').value = f ? (f.endereco || '') : '';
   $('forn-obs').value = f ? (f.observacoes || '') : '';
+  var marcadas = f ? etiquetasAtuais(f.etiquetas).map(function (e) { return e.id; })
+    : (ESTADO.filtroEtiqueta && ESTADO.filtroEtiqueta !== 'sem' && acharEtiqueta(ESTADO.filtroEtiqueta) ? [ESTADO.filtroEtiqueta] : []);
+  renderSeletorEtiquetas('forn', marcadas);
   mostrar('forn-erro', false);
   openModal('modal-fornecedor');
+  if (!ESTADO.etiquetasCarregadas) carregarEtiquetas().then(function () { if (modalAberto('modal-fornecedor')) renderSeletorEtiquetas('forn', marcadas); });
 }
 function salvarFornecedor(e) {
   if (e) e.preventDefault();
@@ -856,6 +890,8 @@ function salvarFornecedor(e) {
     email: valor('forn-email').trim(), observacoes: valor('forn-obs').trim(),
     cnpj: valor('forn-cnpj').trim(), site: valor('forn-site').trim(), endereco: valor('forn-endereco').trim()
   };
+  // sem a lista de etiquetas carregada, não mexe nas etiquetas (não apaga as que o fornecedor já tem)
+  if (ESTADO.etiquetasCarregadas) dados.etiquetas = etiquetasMarcadas('forn');
   var erroEl = $('forn-erro');
   function falhar(msg, campo) {
     erroEl.textContent = msg;
@@ -874,6 +910,7 @@ function salvarFornecedor(e) {
     setLoading(btn, false);
     closeModal('modal-fornecedor');
     ESTADO.fornecedoresCarregados = false;
+    if (dados.etiquetas) carregarEtiquetas();
     if (id) {
       showToast('Fornecedor atualizado.', 'success');
       if (ESTADO.fornecedor && String(ESTADO.fornecedor.id) === String(id)) {
@@ -917,6 +954,7 @@ function abrirFornecedor(id, aba) {
     html('cards-produtos', '');
     html('lista-catalogos', '');
     html('resultado-colar', '');
+    if ($('site-url-fornecedor')) $('site-url-fornecedor').value = '';
     $('filtro-produtos').value = '';
     mostrar('produtos-conteudo', false);
     html('produtos-vazio', carregando('Carregando produtos…'));
@@ -935,6 +973,7 @@ function carregarDetalhe(id, opcoes) {
       JSON.stringify((f.catalogos || []).map(function (c) { return c.id + ':' + c.total_produtos; }));
     ESTADO.fornecedor = f;
     renderCabecalhoFornecedor();
+    if (ESTADO.modoEntrada === 'site') prepararEntradaSite();
     renderCatalogos();
     if (produtosMudaram || !opcoes.silencioso) carregarProdutos();
     acompanharCatalogos();
@@ -955,10 +994,13 @@ function renderCabecalhoFornecedor() {
     $('topbar-title').textContent = f.nome;
     document.title = f.nome + ' — LicitaFácil';
   }
+  var etqs = htmlEtiquetas(f.etiquetas, 12);
   html('det-header', '<div class="forn-header fade-in"><div class="forn-avatar" aria-hidden="true">' + esc(inicial(f.nome)) + '</div>' +
     '<div><h2 class="forn-nome-big" id="det-nome">' + esc(f.nome) + '</h2>' +
+    (etqs ? '<div class="forn-etqs">' + etqs + '</div>' : '') +
     '<p class="forn-espec">' + (f.observacoes ? esc(f.observacoes) : 'Sem especialidade cadastrada.') + '</p>' + htmlDadosEmpresa(f) + htmlContatos(f) + '</div>' +
-    '<button type="button" class="btn btn-secondary" data-acao="editar-fornecedor" data-id="' + esc(f.id) + '">' + ICONES.editar + 'Editar</button></div>');
+    '<div class="forn-acoes"><button type="button" class="btn btn-secondary" data-acao="etq-fornecedor" data-id="' + esc(f.id) + '">' + ICONES.etiqueta + 'Etiquetas</button>' +
+    '<button type="button" class="btn btn-secondary" data-acao="editar-fornecedor" data-id="' + esc(f.id) + '">' + ICONES.editar + 'Editar</button></div></div>');
   $('badge-produtos').textContent = numero(f.total_produtos || 0);
   $('badge-catalogos').textContent = numero((f.catalogos || []).length);
 }
@@ -973,7 +1015,7 @@ function mudarAba(aba, semFoco) {
     mostrar('painel-' + a, ativo);
   });
   if (!semFoco) $('aba-' + aba).focus();
-  if (aba === 'adicionar') mostrarImportacao('fornecedor');
+  if (aba === 'adicionar') { mostrarImportacao('fornecedor'); if (ESTADO.modoEntrada === 'site') prepararEntradaSite(); }
   else if (ESTADO.importacao && ESTADO.importacao.fase === 'concluido' && ESTADO.importacao.ctx.tela === 'fornecedor') descartarImportacao(true);
   if (ESTADO.fornecedor) {
     var alvo = '#fornecedor/' + ESTADO.fornecedor.id + (aba === 'produtos' ? '' : '/' + aba);
@@ -1385,13 +1427,20 @@ function pedirExclusaoCatalogo(cid) {
 
 // ─── Adicionar catálogo: arquivo (lido no navegador) ou texto colado ────────
 function mudarModoEntrada(modo) {
-  ESTADO.modoEntrada = modo === 'colar' ? 'colar' : 'arquivo';
+  ESTADO.modoEntrada = modo === 'colar' || modo === 'site' ? modo : 'arquivo';
   Array.prototype.forEach.call(document.querySelectorAll('[data-acao="modo-entrada"]'), function (b) {
     b.setAttribute('aria-pressed', b.getAttribute('data-modo') === ESTADO.modoEntrada ? 'true' : 'false');
   });
-  mostrar('entrada-arquivo', ESTADO.modoEntrada === 'arquivo');
+  // arquivo e site usam a mesma área de leitura e conferência
+  mostrar('entrada-arquivo', ESTADO.modoEntrada !== 'colar');
+  mostrar('entrada-pdf', ESTADO.modoEntrada === 'arquivo');
+  mostrar('entrada-site', ESTADO.modoEntrada === 'site');
   mostrar('entrada-colar', ESTADO.modoEntrada === 'colar');
   if (ESTADO.modoEntrada === 'colar') setTimeout(function () { $('colar-texto').focus(); }, 30);
+  if (ESTADO.modoEntrada === 'site') {
+    prepararEntradaSite();
+    setTimeout(function () { var c = $('site-url-fornecedor'); if (c && !ESTADO.importacao) c.focus(); }, 30);
+  }
 }
 function resumoIndexacao(r, extra) {
   var partes = [];
@@ -1469,7 +1518,7 @@ function mostrarImportacao(tela) {
     return;
   }
   mostrar(ctx.entrada, false);
-  if (imp.fase === 'abrindo') html(ctx.trabalho, carregando('Abrindo “' + imp.nomeArquivo + '”…'));
+  if (imp.fase === 'abrindo') { if (imp.origemSite) renderLendoSite(imp); else html(ctx.trabalho, carregando('Abrindo “' + imp.nomeArquivo + '”…')); }
   else if (imp.fase === 'preparar') renderPreparacao(imp);
   else if (imp.fase === 'lendo') renderProgresso(imp);
   else if (imp.fase === 'revisar') renderRevisao(imp);
@@ -1530,11 +1579,12 @@ function renderPreparacao(imp) {
     aviso = '<div class="banner alerta mt-3"><span>Restam <strong>' + numero(resta) + '</strong> leituras com IA hoje e este catálogo tem <strong>' + numero(n) +
       '</strong> páginas. Sugestão: leia agora as páginas 1 a ' + numero(resta) + ' e importe o restante amanhã, com o mesmo arquivo, a partir da página ' + numero(resta + 1) + '.</span></div>';
   }
-  var tipo = imp.doc.tipo === 'pdf' ? 'PDF' : (n === 1 ? 'foto' : 'fotos');
+  var ehSite = imp.doc.tipo === 'site';
+  var tipo = imp.doc.tipo === 'pdf' ? 'PDF' : ehSite ? 'site' : (n === 1 ? 'foto' : 'fotos');
   html(imp.ctx.trabalho, '<div class="card imp-card fade-in">' +
-    '<div class="imp-arquivo"><div class="imp-arquivo-ico" aria-hidden="true">' + ICONES.arquivo + '</div>' +
+    '<div class="imp-arquivo"><div class="imp-arquivo-ico" aria-hidden="true">' + (ehSite ? ICONES.globo : ICONES.arquivo) + '</div>' +
       '<div class="imp-arquivo-info"><strong>' + esc(imp.nomeArquivo) + '</strong><span>' + numero(n) + ' ' + plural(n, 'página', 'páginas') + ' · ' + tipo + '</span></div>' +
-      '<button type="button" class="btn btn-ghost btn-sm" data-acao="imp-descartar">Trocar arquivo</button></div>' +
+      '<button type="button" class="btn btn-ghost btn-sm" data-acao="imp-descartar">' + (ehSite ? 'Trocar site' : 'Trocar arquivo') + '</button></div>' +
     htmlCapacidades(c) + aviso +
     (n > 1 ? '<div class="form-row mt-4 imp-intervalo"><div class="form-group"><label class="form-label" for="imp-de">Da página</label>' +
       '<input class="input" id="imp-de" type="number" inputmode="numeric" min="1" max="' + n + '" value="1"></div>' +
@@ -1545,18 +1595,24 @@ function renderPreparacao(imp) {
     '</div>');
 }
 
-function comecarLeitura() {
+// opcoes (leitura de site, que começa sozinha): { de, ate, usarIA }; sem opcoes, vale o que a pessoa escolheu na tela
+function comecarLeitura(opcoes) {
+  opcoes = opcoes || {};
   var imp = ESTADO.importacao;
   if (!imp || imp.fase !== 'preparar') return;
   var n = imp.doc.paginas;
-  var de = Math.min(n, Math.max(1, parseInt(valor('imp-de'), 10) || 1));
-  var ate = Math.min(n, Math.max(de, parseInt(valor('imp-ate'), 10) || n));
-  var usarIA = $('imp-usar-ia') ? $('imp-usar-ia').checked : false;
+  var de = Math.min(n, Math.max(1, parseInt(opcoes.de != null ? opcoes.de : valor('imp-de'), 10) || 1));
+  var ate = Math.min(n, Math.max(de, parseInt(opcoes.ate != null ? opcoes.ate : valor('imp-ate'), 10) || n));
+  var usarIA = opcoes.usarIA != null ? !!opcoes.usarIA : ($('imp-usar-ia') ? $('imp-usar-ia').checked : false);
+  var ehSite = imp.doc.tipo === 'site';
   imp.intervalo = { de: de, ate: ate };
   imp.usarIA = usarIA;
   imp.fase = 'lendo';
   imp.sessao = Importador.criar({
-    documento: imp.doc, inicio: de, fim: ate, capacidades: imp.cap, usarIA: usarIA, nomeArquivo: imp.nomeArquivo,
+    documento: imp.doc, inicio: de, fim: ate, usarIA: usarIA, nomeArquivo: imp.nomeArquivo,
+    // site é texto: a IA de texto organiza (não há imagem de página para a IA de visão)
+    capacidades: ehSite ? Object.assign({}, imp.cap, { visao: false }) : imp.cap,
+    fonteTexto: ehSite ? 'site' : '', contextoInicial: ehSite ? 'Site do fornecedor ' + imp.nomeArquivo : '',
     aoEvento: function (ev) { aoEventoImportacao(imp, ev); }
   });
   renderProgresso(imp);
@@ -1585,7 +1641,8 @@ function comecarLeitura() {
   });
 }
 
-var NOMES_METODO = { ia_visao: 'lida pela IA', ia_texto: 'texto organizado pela IA', pdf_texto: 'texto do PDF', ocr: 'OCR', estruturado: 'texto já organizado' };
+var NOMES_METODO = { ia_visao: 'lida pela IA', ia_texto: 'texto organizado pela IA', pdf_texto: 'texto do PDF', ocr: 'OCR', estruturado: 'texto já organizado',
+  site_texto: 'texto do site' };
 var NOMES_FORMATO_PRONTO = { prompt_mestre: 'no formato do Prompt Mestre', json: 'em JSON', tabela: 'em tabela' };
 function classeChip(p) {
   if (!p) return 'pg-espera';
@@ -1682,7 +1739,10 @@ function prepararRevisao(imp) {
     ESTADO.fornecedores = r.fornecedores || [];
     ESTADO.fornecedoresCarregados = true;
   }).catch(function () { /* a lista é opcional */ }));
-  var det = apiPost('/api/extracao/fornecedor', { fornecedores: res.fornecedores.slice(0, 200), texto: res.texto.slice(0, 300000), nome_arquivo: imp.nomeArquivo })
+  // no site, os dados da empresa achados nas próprias páginas (JSON-LD, contato, rodapé) valem mais que o palpite da IA
+  var daIA = res.fornecedores.slice(0, 200);
+  if (imp.site && imp.site.fornecedor) daIA = [imp.site.fornecedor, imp.site.fornecedor].concat(daIA);
+  var det = apiPost('/api/extracao/fornecedor', { fornecedores: daIA, texto: res.texto.slice(0, 300000), nome_arquivo: imp.nomeArquivo })
     .then(function (d) { imp.deteccao = d; }, function () { imp.deteccao = { fornecedor: {}, parecidos: [] }; });
   return Promise.all([lista, det]);
 }
@@ -1756,8 +1816,9 @@ function htmlFornecedorRevisao(imp) {
       return '<div><span>' + esc(rot) + '</span><strong>' + esc(det[k]) + '</strong>' +
         (atual ? '<em class="text-muted">já cadastrado: ' + esc(truncate(atual, 60)) + '</em>' : '<em class="text-ok">vai completar</em>') + '</div>';
     });
-    if (!linhas.length) return '<div class="card-header"><h3 class="card-title">Fornecedor</h3></div><p class="text-sm">O catálogo não trouxe dados de contato novos para <strong>' + esc(f.nome || '') + '</strong>.</p>';
-    return '<div class="card-header"><h3 class="card-title">Dados do fornecedor encontrados no catálogo</h3></div>' +
+    var fonteDados = imp.site ? 'site' : 'catálogo';
+    if (!linhas.length) return '<div class="card-header"><h3 class="card-title">Fornecedor</h3></div><p class="text-sm">O ' + fonteDados + ' não trouxe dados de contato novos para <strong>' + esc(f.nome || '') + '</strong>.</p>';
+    return '<div class="card-header"><h3 class="card-title">Dados do fornecedor encontrados no ' + fonteDados + '</h3></div>' +
       '<div class="diag-lista imp-dados">' + linhas.join('') + '</div>' +
       '<label class="check mt-3"><input type="checkbox" id="imp-completar" checked> <span>Completar os campos vazios de <strong>' + esc(f.nome || 'fornecedor') + '</strong> com esses dados</span></label>';
   }
@@ -1774,7 +1835,7 @@ function htmlFornecedorRevisao(imp) {
       : '<input class="input" id="' + id + '" maxlength="' + (c[0] === 'endereco' ? 500 : 255) + '" value="' + esc(det[c[0]] || '') + '"' + (c[0] === 'nome' ? ' required' : '') + '>';
     return '<div class="form-group' + (c[0] === 'especialidade' || c[0] === 'endereco' ? ' imp-largo' : '') + '"><label class="form-label" for="' + id + '">' + esc(c[1]) + '</label>' + campo + '</div>';
   }).join('');
-  return '<div class="card-header"><h3 class="card-title">Fornecedor deste catálogo</h3></div>' +
+  return '<div class="card-header"><h3 class="card-title">' + (imp.site ? 'Fornecedor deste site' : 'Fornecedor deste catálogo') + '</h3></div>' +
     (parecidos.length ? '<div class="banner info"><span>Parece ser <strong>' + esc(parecidos[0].nome) + '</strong> (' + esc(parecidos[0].motivo) + '), que você já cadastrou.</span></div>' : '') +
     '<fieldset class="imp-modo"><legend class="sr-only">Onde salvar os produtos</legend>' +
       '<label class="radio"><input type="radio" name="imp-modo-forn" value="novo"' + (modo === 'novo' ? ' checked' : '') + '> <span>Criar um fornecedor novo com os dados abaixo</span></label>' +
@@ -1784,7 +1845,9 @@ function htmlFornecedorRevisao(imp) {
         '<label class="check mt-2"><input type="checkbox" id="imp-completar" checked> <span>Completar os campos vazios dele com os dados abaixo</span></label></div>' : '') +
     '</fieldset>' +
     '<div class="imp-campos mt-3' + (modo === 'existente' ? ' imp-campos-ref' : '') + '" id="imp-forn-campos">' + campos + '</div>' +
-    '<p class="form-hint mt-2">Confira os dados: a IA copia do catálogo, mas vale uma olhada no CNPJ e nos telefones.</p>';
+    '<p class="form-hint mt-2">Confira os dados: a IA copia do ' + (imp.site ? 'site' : 'catálogo') + ', mas vale uma olhada no CNPJ e nos telefones.</p>' +
+    '<div class="form-group mt-4"><span class="form-label" id="imp-etq-rotulo">Etiquetas <span class="text-muted">(opcional)</span></span>' +
+      '<div id="imp-etiquetas" class="etq-seletor" role="group" aria-labelledby="imp-etq-rotulo"></div></div>';
 }
 
 // Páginas que valem uma nova leitura: erro, lidas sem a IA (com a IA ligada) ou cortadas por terem produtos demais
@@ -1841,6 +1904,7 @@ function renderRevisao(imp) {
       (problemas.length ? '<div class="banner ' + (podeReler ? 'info' : 'alerta') + ' mt-3"><span>' + esc(avisos.join(' ')) + '</span>' +
         (podeReler ? '<div class="acoes"><button type="button" class="btn btn-secondary btn-sm" data-acao="imp-reler">' + ICONES.reler + 'Ler essas páginas de novo</button></div>' : '') + '</div>' : '') +
       (!nProd ? '<div class="banner alerta mt-3"><span>Nenhum produto foi organizado. Se salvar, o texto lido entra na busca e você pode usar “Organizar com IA” depois.</span></div>' : '') +
+      htmlExtrasSite(imp.site) +
     '</div>' +
     '<div class="card imp-card" id="imp-forn-card">' + htmlFornecedorRevisao(imp) + '</div>' +
     (nProd ? '<div class="card imp-card">' +
@@ -1852,6 +1916,7 @@ function renderRevisao(imp) {
     '<div class="imp-acoes"><button type="button" class="btn btn-primary btn-lg" id="imp-btn-salvar" data-acao="imp-salvar">' + ICONES.ok + 'Salvar</button>' +
       '<button type="button" class="btn btn-ghost" data-acao="imp-descartar-confirmar">Descartar leitura</button></div>');
   if (nProd) atualizarTabelaRevisao(imp); else atualizarBotaoSalvar(imp);
+  if (!imp.fornecedorId) renderSeletorEtiquetas('imp', imp.etiquetas || []);
 }
 
 function lerCampoForn(c) { var el = $('imp-f-' + c); return el ? String(el.value || '').trim() : ''; }
@@ -1860,7 +1925,8 @@ function salvarImportacao(botao) {
   if (!imp || imp.fase !== 'revisar') return;
   var res = imp.resultado;
   var corpo = {
-    nome_arquivo: imp.nomeArquivo + (imp.intervalo && (imp.intervalo.de > 1 || imp.intervalo.ate < imp.doc.paginas) ? ' (páginas ' + imp.intervalo.de + '–' + imp.intervalo.ate + ')' : ''),
+    nome_arquivo: imp.site ? 'Site ' + imp.nomeArquivo
+      : imp.nomeArquivo + (imp.intervalo && (imp.intervalo.de > 1 || imp.intervalo.ate < imp.doc.paginas) ? ' (páginas ' + imp.intervalo.de + '–' + imp.intervalo.ate + ')' : ''),
     paginas: imp.intervalo ? imp.intervalo.ate - imp.intervalo.de + 1 : imp.doc.paginas,
     origem: res.origem,
     texto: res.texto.slice(0, MAX_TEXTO),
@@ -1869,6 +1935,7 @@ function salvarImportacao(botao) {
     info_ia: res.modelos.length ? 'Lido pela IA (' + res.modelos.slice(0, 3).join(', ') + ')' : '',
     formato: res.formato || null
   };
+  if (!imp.fornecedorId && ESTADO.etiquetasCarregadas) corpo.etiquetas = etiquetasMarcadas('imp');
   if (imp.fornecedorId) {
     corpo.fornecedor_id = imp.fornecedorId;
     corpo.completar_fornecedor = $('imp-completar') ? $('imp-completar').checked : true;
@@ -1924,6 +1991,7 @@ function salvarImportacao(botao) {
     ESTADO.fornecedoresCarregados = false;
     carregarStats();
     if (imp.ctx.tela === 'fornecedor' && ESTADO.fornecedor) carregarDetalhe(ESTADO.fornecedor.id);
+    if (salvo && salvo.etiquetas && salvo.etiquetas.length) carregarEtiquetas();
   }).catch(function (err) {
     setLoading(botao, false);
     atualizarBotaoSalvar(imp);
@@ -1939,7 +2007,9 @@ function renderConcluido(imp) {
   html(imp.ctx.trabalho, '<div class="resultado-ok imp-card fade-in" role="status">' +
     '<h3 class="card-title">' + ICONES.ok.replace('<svg ', '<svg width="20" height="20" style="display:inline;vertical-align:-4px;margin-right:6px" ') +
       'Pronto! ' + numero(r.produtos || 0) + ' ' + plural(r.produtos || 0, 'produto salvo', 'produtos salvos') + '</h3>' +
-    '<p class="mt-2">' + (r.fornecedor_criado ? 'Fornecedor <strong>' + esc(nome) + '</strong> cadastrado com os dados do catálogo. ' : 'Catálogo adicionado a <strong>' + esc(nome) + '</strong>. ') +
+    '<p class="mt-2">' + (r.fornecedor_criado ? 'Fornecedor <strong>' + esc(nome) + '</strong> cadastrado com os dados do ' + (imp.site ? 'site' : 'catálogo') + '. '
+      : (imp.site ? 'Produtos do site adicionados a <strong>' : 'Catálogo adicionado a <strong>') + esc(nome) + '</strong>. ') +
+      (r.etiquetas && r.etiquetas.length ? 'Etiquetas: ' + etiquetasAtuais(r.etiquetas).map(function (e) { return esc(e.nome); }).join(', ') + '. ' : '') +
       'Os produtos já aparecem na busca.</p>' +
     (r.fornecedor_atualizado && r.fornecedor_atualizado.length ? '<p class="mt-2">Dados completados: ' + esc(r.fornecedor_atualizado.join(', ')) + '.</p>' : '') +
     '<div class="flex gap-2 mt-4" style="flex-wrap:wrap">' +
@@ -1947,7 +2017,7 @@ function renderConcluido(imp) {
         ? '<button type="button" class="btn btn-primary" data-acao="aba" data-aba="produtos">Ver produtos</button>'
         : '<button type="button" class="btn btn-primary" data-acao="ver-fornecedor" data-id="' + esc(r.fornecedor_id) + '">Ver fornecedor e produtos</button>') +
       '<button type="button" class="btn btn-secondary" data-acao="ir" data-secao="busca">' + ICONES.busca + 'Buscar produtos</button>' +
-      '<button type="button" class="btn btn-ghost" data-acao="imp-novo">' + ICONES.enviar + 'Importar outro catálogo</button>' +
+      '<button type="button" class="btn btn-ghost" data-acao="imp-novo">' + ICONES.enviar + (imp.site ? 'Ler outro site' : 'Importar outro catálogo') + '</button>' +
     '</div></div>');
 }
 function lerNomeSalvo(imp) {
@@ -2378,6 +2448,7 @@ function aoClicar(e) {
   var acao = el.getAttribute('data-acao');
   var id = el.getAttribute('data-id');
   var cid = el.getAttribute('data-cid');
+  if (acao.indexOf('etq-') === 0 && acaoEtiqueta(acao, el)) return;
   switch (acao) {
     case 'ir': e.preventDefault(); navegar(el.getAttribute('data-secao')); break;
     case 'menu': alternarMenu(); break;
@@ -2388,6 +2459,8 @@ function aoClicar(e) {
     case 'exemplo': usarExemplo(el.textContent.trim()); break;
     case 'perguntar-ia': perguntarIA(); break;
     case 'buscar-de-novo': buscar(); break;
+    case 'busca-sem-etiqueta': $('busca-etiqueta').value = ''; pintarSelectEtiqueta($('busca-etiqueta')); buscar(); break;
+    case 'cot-sem-etiqueta': $('cot-etiqueta').value = ''; pintarSelectEtiqueta($('cot-etiqueta')); analisarCotacao(); break;
     case 'ver-fornecedor': navegar('fornecedor/' + id); break;
     case 'novo-fornecedor': abrirModalFornecedor(null); break;
     case 'editar-fornecedor': abrirModalFornecedor(id); break;
@@ -2496,6 +2569,18 @@ function ligarEventos() {
 
   ligarDropzone('dropzone', 'input-arquivo', 'fornecedor');
   ligarDropzone('dz-importar', 'input-importar', 'importar');
+  Array.prototype.forEach.call(document.querySelectorAll('form.site-form'), function (f) {
+    f.addEventListener('submit', function (e) { e.preventDefault(); lerSiteFornecedor(f.getAttribute('data-tela')); });
+  });
+  $('form-etq-nova').addEventListener('submit', criarEtiquetaGerenciador);
+  $('form-etq-forn').addEventListener('submit', salvarEtiquetasFornecedor);
+  document.addEventListener('keydown', teclasEtiquetas);
+  document.addEventListener('change', function (e) {
+    if (aoMudarCampoEtiqueta(e)) return;
+    var alvo = e.target;
+    if (alvo && alvo.id === 'busca-etiqueta' && valor('campo-busca').trim().length >= 2 && $('resultados').innerHTML) buscar();
+    if (alvo && alvo.id === 'cot-etiqueta' && COTACAO.resultado) analisarCotacao();
+  });
   document.addEventListener('change', aoMudarRevisao);
   document.addEventListener('input', function (e) { if (e.target && e.target.id === 'imp-filtro') filtrarRevisao(); });
 
@@ -2524,7 +2609,7 @@ window.addEventListener('error', function (ev) {
 });
 
 // ─── Versão nova publicada: avisa para atualizar (a tela aberta há horas continua com o código antigo) ───
-var VERSAO_APP = '3.6.2'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
+var VERSAO_APP = '3.7.0'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
 function compararVersao(a, b) {
   var x = String(a || '0').split('.'), y = String(b || '0').split('.');
   for (var i = 0; i < 3; i++) {
@@ -2560,6 +2645,7 @@ function iniciar() {
     ESTADO.usuario = u;
     renderUsuario();
     rotear();
+    if (ESTADO.secao !== 'fornecedores') carregarEtiquetas(); // em Fornecedores o rotear já carrega
     setInterval(verificarVersaoNova, 10 * 60 * 1000);
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') verificarVersaoNova(); });
   });

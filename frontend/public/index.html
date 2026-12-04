@@ -11,8 +11,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/app.css?v=3.6.2">
-  <script src="js/utils.js?v=3.6.2"></script>
+  <link rel="stylesheet" href="css/app.css?v=3.7.0">
+  <script src="js/utils.js?v=3.7.0"></script>
 </head>
 <body>
 <a href="#conteudo" class="skip-link">Pular para o conteúdo</a>
@@ -132,7 +132,15 @@
               <button type="button" class="chip-btn" data-acao="exemplo">luva isolante classe 2</button>
               <button type="button" class="chip-btn" data-acao="exemplo">cimento CP-III</button>
             </div>
-            <button type="button" class="link-btn busca-lista" data-acao="ir" data-secao="cotacao">Vários itens? Cole a lista inteira</button>
+            <div class="busca-rodape-dir">
+              <div class="etq-escolha hidden" id="busca-etq-area">
+                <span class="etq-ponto" aria-hidden="true"></span>
+                <label for="busca-etiqueta">Fornecedores</label>
+                <select class="select select-sm" id="busca-etiqueta" aria-describedby="busca-etq-dica"><option value="">Todos</option></select>
+                <span class="sr-only" id="busca-etq-dica">Escolha uma etiqueta para buscar só nos fornecedores marcados com ela.</span>
+              </div>
+              <button type="button" class="link-btn busca-lista" data-acao="ir" data-secao="cotacao">Vários itens? Cole a lista inteira</button>
+            </div>
           </div>
         </form>
 
@@ -165,6 +173,12 @@
               Conferir itens
             </button>
             <button type="button" class="btn btn-ghost" data-acao="cot-limpar">Limpar</button>
+            <div class="etq-escolha hidden" id="cot-etq-area">
+              <span class="etq-ponto" aria-hidden="true"></span>
+              <label for="cot-etiqueta">Fornecedores</label>
+              <select class="select select-sm" id="cot-etiqueta" aria-describedby="cot-etq-dica"><option value="">Todos</option></select>
+              <span class="sr-only" id="cot-etq-dica">Escolha uma etiqueta para conferir os itens só com os fornecedores marcados com ela.</span>
+            </div>
             <span class="cot-contagem" id="cot-contagem" aria-live="polite"></span>
           </div>
         </form>
@@ -176,7 +190,7 @@
         <div class="page-head">
           <div>
             <h2 class="page-title" id="titulo-importar">Importar catálogo</h2>
-            <p class="page-sub">Envie o PDF ou as fotos do catálogo. A IA lê página por página, encontra o fornecedor e organiza todos os produtos. Você confere tudo antes de salvar.</p>
+            <p class="page-sub">Envie o PDF ou as fotos do catálogo, ou cole o site do fornecedor. A IA lê, encontra o fornecedor e organiza os produtos. Você confere tudo antes de salvar.</p>
           </div>
         </div>
         <div id="imp-entrada-importar">
@@ -189,6 +203,20 @@
           <div class="aviso">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
             <div>O arquivo <strong>não fica guardado em servidor nenhum</strong>: cada página é lida e descartada. Ficam só os produtos e os dados do fornecedor que você aprovar.</div>
+          </div>
+          <div class="site-entrada">
+            <div class="ou" aria-hidden="true"><span>ou</span></div>
+            <form class="site-form" data-tela="importar" autocomplete="off" novalidate>
+              <label class="site-rotulo" for="site-url-importar">Leia o site do fornecedor</label>
+              <p class="site-dica" id="site-dica-importar">Cole o endereço. A IA gratuita lê as páginas de produtos e de contato e cadastra o fornecedor para você conferir.</p>
+              <div class="site-linha">
+                <div class="input-icone">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                  <input class="input" id="site-url-importar" type="text" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="500" placeholder="www.fornecedor.com.br" aria-describedby="site-dica-importar">
+                </div>
+                <button type="submit" class="btn btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Ler o site</button>
+              </div>
+            </form>
           </div>
           <div id="imp-capacidades-importar" class="imp-capacidades" aria-live="polite"></div>
         </div>
@@ -220,6 +248,7 @@
           </div>
           <span class="text-sm text-muted" id="contagem-fornecedores" aria-live="polite"></span>
         </div>
+        <div id="filtro-etiquetas"></div>
         <div id="lista-fornecedores"></div>
       </section>
 
@@ -310,6 +339,10 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m6 10 6-6 6 6"/><path d="M4 20h16"/></svg>
                 <div><strong>Enviar o catálogo</strong><span>PDF com texto, PDF escaneado ou foto. A leitura é feita aqui no seu navegador.</span></div>
               </button>
+              <button type="button" class="opcao" data-acao="modo-entrada" data-modo="site" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                <div><strong>Ler o site</strong><span>Cole o endereço do site. A IA gratuita lê os produtos e os contatos.</span></div>
+              </button>
               <button type="button" class="opcao" data-acao="modo-entrada" data-modo="colar" aria-pressed="false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
                 <div><strong>Colar a resposta da IA</strong><span>Resultado do Prompt Mestre (ChatGPT, Gemini, Claude…). Sem Word e sem PDF.</span></div>
@@ -318,6 +351,7 @@
 
             <div id="entrada-arquivo">
               <div id="imp-entrada-fornecedor">
+                <div id="entrada-pdf">
                 <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-describedby="dropzone-sub">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>
                   <div class="titulo">Arraste o catálogo aqui ou clique para escolher</div>
@@ -327,6 +361,20 @@
                 <div class="aviso">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
                   <div>O arquivo <strong>não fica guardado em servidor nenhum</strong>: a IA lê cada página e você confere os produtos antes de salvar.</div>
+                </div>
+                </div>
+                <div id="entrada-site" class="hidden">
+                  <form class="site-form site-form-cartao" data-tela="fornecedor" autocomplete="off" novalidate>
+                    <label class="site-rotulo" for="site-url-fornecedor">Endereço do site do fornecedor</label>
+                    <p class="site-dica" id="site-dica-fornecedor">A IA gratuita lê o início, as páginas de produtos e a de contato. Você confere antes de salvar.</p>
+                    <div class="site-linha">
+                      <div class="input-icone">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                        <input class="input" id="site-url-fornecedor" type="text" inputmode="url" autocapitalize="off" spellcheck="false" maxlength="500" placeholder="www.fornecedor.com.br" aria-describedby="site-dica-fornecedor">
+                      </div>
+                      <button type="submit" class="btn btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Ler o site</button>
+                    </div>
+                  </form>
                 </div>
                 <div id="imp-capacidades-fornecedor" class="imp-capacidades" aria-live="polite"></div>
               </div>
@@ -533,11 +581,65 @@
         <textarea class="textarea" id="forn-obs" maxlength="2000" placeholder="Ex.: fios e cabos elétricos de baixa tensão; atende licitações em SP"></textarea>
         <span class="form-hint">Campos vazios são completados sozinhos quando o catálogo trouxer esses dados.</span>
       </div>
+      <div class="form-group">
+        <span class="form-label" id="forn-etq-rotulo">Etiquetas <span class="text-muted">(opcional)</span></span>
+        <div id="forn-etiquetas" class="etq-seletor" role="group" aria-labelledby="forn-etq-rotulo"></div>
+      </div>
       <div class="form-error hidden" id="forn-erro" role="alert"></div>
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-ghost" data-acao="fechar-modal" data-modal="modal-fornecedor">Cancelar</button>
       <button type="submit" class="btn btn-primary" id="btn-salvar-fornecedor">Salvar</button>
+    </div>
+  </form>
+</div>
+
+<!-- ══ MODAL: ETIQUETAS (criar, renomear, cor, excluir) ═══════ -->
+<div class="modal-overlay" id="modal-etiquetas" aria-hidden="true">
+  <div class="modal modal-etiquetas" role="dialog" aria-modal="true" aria-labelledby="modal-etiquetas-titulo" aria-describedby="modal-etiquetas-dica">
+    <div class="modal-header">
+      <h2 class="modal-title" id="modal-etiquetas-titulo">Etiquetas</h2>
+      <button type="button" class="btn btn-ghost btn-icon" data-acao="fechar-modal" data-modal="modal-etiquetas" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="text-sm" id="modal-etiquetas-dica">Separe seus fornecedores como no WhatsApp Business: crie quantas etiquetas quiser, com o nome e a cor que ajudam você a lembrar de cada um.</p>
+      <form id="form-etq-nova" class="etq-nova" autocomplete="off" novalidate>
+        <label class="form-label" for="etq-nova-nome">Nova etiqueta</label>
+        <div class="etq-nova-linha">
+          <span class="etq-nova-amostra" id="etq-nova-amostra" aria-hidden="true"></span>
+          <input class="input" id="etq-nova-nome" maxlength="40" placeholder="Ex.: Cabos, EPI, Preferidos" data-foco-inicial>
+          <button type="submit" class="btn btn-primary" id="btn-criar-etiqueta">Criar</button>
+        </div>
+        <div id="etq-nova-cores" class="mt-2"></div>
+      </form>
+      <div id="etq-lista" aria-live="polite"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" data-acao="fechar-modal" data-modal="modal-etiquetas">Concluir</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL: ETIQUETAS DE UM FORNECEDOR ═════════════════════ -->
+<div class="modal-overlay" id="modal-etq-forn" aria-hidden="true">
+  <form class="modal" id="form-etq-forn" role="dialog" aria-modal="true" aria-labelledby="modal-etq-forn-titulo" aria-describedby="etq-forn-texto" novalidate style="max-width:520px">
+    <div class="modal-header">
+      <h2 class="modal-title" id="modal-etq-forn-titulo">Etiquetas do fornecedor</h2>
+      <button type="button" class="btn btn-ghost btn-icon" data-acao="fechar-modal" data-modal="modal-etq-forn" aria-label="Fechar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="text-sm" id="etq-forn-texto"></p>
+      <div id="pick-etiquetas" class="etq-seletor"></div>
+    </div>
+    <div class="modal-footer etq-forn-rodape">
+      <button type="button" class="btn btn-ghost" data-acao="etq-gerenciar">Editar etiquetas</button>
+      <span class="espaco"></span>
+      <button type="button" class="btn btn-ghost" data-acao="fechar-modal" data-modal="modal-etq-forn">Cancelar</button>
+      <button type="submit" class="btn btn-primary" id="btn-salvar-etq-forn">Salvar</button>
     </div>
   </form>
 </div>
@@ -666,9 +768,11 @@
   </div>
 </div>
 
-<script src="js/leitor.js?v=3.6.2"></script>
-<script src="js/importador.js?v=3.6.2"></script>
-<script src="js/cotacao.js?v=3.6.2"></script>
-<script src="js/app.js?v=3.6.2"></script>
+<script src="js/leitor.js?v=3.7.0"></script>
+<script src="js/importador.js?v=3.7.0"></script>
+<script src="js/cotacao.js?v=3.7.0"></script>
+<script src="js/etiquetas.js?v=3.7.0"></script>
+<script src="js/site.js?v=3.7.0"></script>
+<script src="js/app.js?v=3.7.0"></script>
 </body>
 </html>

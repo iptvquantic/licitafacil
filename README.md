@@ -1,6 +1,6 @@
 # LicitaFácil
 
-SaaS para equipes de compras e licitação: importe o catálogo do fornecedor (PDF com texto, PDF escaneado ou foto), a IA lê página por página, cadastra o fornecedor e organiza os produtos; depois pergunte por um item (medida, norma, código ou a linha do edital) ou cole a lista inteira da cotação, e veja **quem tem e quem não tem** cada item, com o pedido pronto para mandar a cada fornecedor.
+SaaS para equipes de compras e licitação: importe o catálogo do fornecedor (PDF com texto, PDF escaneado ou foto) **ou cole o endereço do site dele**, a IA gratuita lê, cadastra o fornecedor e organiza os produtos; separe os fornecedores com **etiquetas coloridas** (como no WhatsApp Business); depois pergunte por um item (medida, norma, código ou a linha do edital) ou cole a lista inteira da cotação, e veja **quem tem e quem não tem** cada item, com o pedido pronto para mandar a cada fornecedor.
 
 ## Como funciona
 
@@ -8,7 +8,8 @@ SaaS para equipes de compras e licitação: importe o catálogo do fornecedor (P
 |---|---|---|
 | Site (`frontend/public`) | Vercel | HTML/CSS/JS sem build. O **importador roda no navegador** (`js/importador.js` + `js/leitor.js`): transforma cada página em imagem para a IA ler (ou usa o texto do PDF/OCR com pdf.js e tesseract.js, em `vendor/`), mostra a conferência e só então salva. O arquivo nunca é guardado. |
 | API (`backend/src`) | Vercel (função `/api`, mesmo domínio do site, até 300 s por chamada) e Render (reserva) | Node.js + Express. Lê cada página com IA em streaming: **Google Gemini** primeiro (se houver `GEMINI_API_KEY`, chave grátis do Google AI Studio) e os modelos gratuitos do OpenRouter de reserva (escolhidos sozinhos). Tabelas vêm em formato compacto (colunas + linhas) e cada linha vira um produto; resposta cortada é aproveitada e o resto é pedido de novo. Reconhece texto já organizado (Prompt Mestre, JSON ou tabela) sem gastar IA, junta os dados do fornecedor, grava produtos e trechos e faz a busca técnica. O site testa `/api/health` no próprio domínio e, se não responder, usa o Render. |
-| Banco | Supabase (PostgreSQL) | Tabelas `usuarios`, `fornecedores`, `catalogos`, `chunks`, `produtos`, `pagamentos`. As migrações rodam sozinhas ao iniciar a API (só aditivas) e ligam o RLS. |
+| Leitura de site | API (`services/site.service.js`) | Lê o site do fornecedor no servidor: início, páginas de produtos (e as de cada produto) e a de contato, até 12 páginas em ~1 min. Tira menu e rodapé repetidos, entende loja virtual (JSON-LD), acha CNPJ, telefone, WhatsApp, e-mail, endereço e os catálogos em PDF. Só endereços públicos (bloqueia rede interna, inclusive depois de redirecionamento e na hora de conectar). Site montado só por JavaScript: usa o leitor gratuito Jina Reader (recebe só o endereço público; desligar com `SITE_LEITOR_EXTERNO=0`). A IA gratuita organiza o texto com um prompt próprio de site. |
+| Banco | Supabase (PostgreSQL) | Tabelas `usuarios`, `fornecedores`, `catalogos`, `chunks`, `produtos`, `pagamentos`, `etiquetas`, `fornecedor_etiquetas`. As migrações rodam sozinhas ao iniciar a API (só aditivas) e ligam o RLS. |
 
 Autenticação: JWT no `localStorage` + `Authorization: Bearer` (front e API em domínios diferentes).
 
@@ -30,15 +31,17 @@ cd frontend && npx serve public -p 8080   # site em http://localhost:8080 (usa a
 ## Rotas principais da API
 
 - `POST /api/auth/cadastro`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/plano/solicitar`
-- `GET|POST /api/fornecedores`, `GET|PUT|DELETE /api/fornecedores/:id`, `GET /api/fornecedores/:id/produtos`
+- `GET|POST /api/fornecedores` (`?etiqueta=<id>` ou `?etiqueta=sem`), `GET|PUT|DELETE /api/fornecedores/:id` (com `etiquetas`), `PUT /api/fornecedores/:id/etiquetas`, `GET /api/fornecedores/:id/produtos`
+- `GET|POST /api/etiquetas`, `PUT|DELETE /api/etiquetas/:id` (nome e cor `#RRGGBB` livres; nome repetido = 409)
 - `POST /api/fornecedores/:id/produtos` (produto cadastrado à mão), `PUT|DELETE /api/fornecedores/:id/produtos/:pid` (corrigir ou excluir qualquer produto)
-- `GET /api/extracao/capacidades`, `POST /api/extracao/pagina` (1 página lida pela IA), `POST /api/extracao/estruturar-bloco`, `POST /api/extracao/analisar` (sem IA), `POST /api/extracao/fornecedor`, `POST /api/extracao/importar`
+- `GET /api/extracao/capacidades`, `POST /api/extracao/pagina` (1 página lida pela IA), `POST /api/extracao/estruturar-bloco` (`fonte: 'site'` usa o prompt de site), `POST /api/extracao/analisar` (sem IA), `POST /api/extracao/fornecedor`, `POST /api/extracao/importar` (com `etiquetas`)
+- `POST /api/extracao/site` (`{url}` → páginas, fornecedor, PDFs e avisos; site que não abre = `{ok:false, error, code}`)
 - `POST /api/extracao/texto/:fornecedorId` (texto colado), `POST /api/extracao/catalogo/:fornecedorId` (PDF lido no servidor, sem guardar)
-- `POST /api/busca` (diz quais fornecedores **têm** o item, com a medida conferida, e quais têm só parecido), `POST /api/busca/lote` (Cotação em lista: até 40 itens por chamada), `POST /api/busca/responder`, `GET /api/busca/stats`
+- `POST /api/busca` (diz quais fornecedores **têm** o item, com a medida conferida, e quais têm só parecido; `etiqueta` limita aos fornecedores com ela), `POST /api/busca/lote` (Cotação em lista: até 40 itens por chamada, também com `etiqueta`), `POST /api/busca/responder`, `GET /api/busca/stats`
 - `/api/admin/*` (somente `ADMIN_EMAILS`)
 - `GET /api/health` (consulta o banco e informa a configuração; a Action diária do GitHub mantém o Supabase ativo)
 
-Testes: veja `testes/README.md` (leitor, lista da cotação, API, leitura com IA simulada, Gemini simulado, navegador ponta a ponta, acessibilidade).
+Testes: veja `testes/README.md` (leitor, lista da cotação, API, leitura com IA simulada, Gemini simulado, leitura de site com um site falso, navegador ponta a ponta, acessibilidade).
 
 ## IA da leitura de catálogos
 

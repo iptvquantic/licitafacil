@@ -118,6 +118,79 @@ async function api(method, path, body, token) {
   check(r.s === 400 && r2.s === 400 && r3.s === 401, 'lista vazia = 400; sem login = 401', [r.s, r2.s, r3.s]);
   r = await api('POST', '/api/busca/lote', { itens: Array.from({ length: 60 }, (_, i) => 'cabo flexível ' + (i + 1) + 'mm') }, A);
   check(r.s === 200 && r.j.itens.length === 40, 'lista: no máximo 40 itens por chamada', r.j.itens && r.j.itens.length);
+
+  console.log('3c) etiquetas (como as do WhatsApp Business)');
+  r = await api('GET', '/api/etiquetas', null, A);
+  check(r.s === 200 && Array.isArray(r.j.etiquetas) && r.j.etiquetas.length === 0 && r.j.paleta.length >= 12, 'começa sem etiquetas e com a paleta de cores', r.j);
+  r = await api('POST', '/api/etiquetas', { nome: '  Cabos  ' }, A);
+  check(r.s === 201 && r.j.etiqueta.nome === 'Cabos' && /^#[0-9a-f]{6}$/.test(r.j.etiqueta.cor), 'cria etiqueta (cor da paleta, nome sem espaços sobrando)', r.j);
+  const E1 = r.j.etiqueta.id;
+  r = await api('POST', '/api/etiquetas', { nome: 'Preferidos', cor: '#EC4899' }, A);
+  check(r.s === 201 && r.j.etiqueta.cor === '#ec4899', 'cria etiqueta com a cor escolhida', r.j);
+  const E2 = r.j.etiqueta.id;
+  r = await api('POST', '/api/etiquetas', { nome: 'cabos' }, A);
+  check(r.s === 409 && /Cabos/.test(r.j.error), 'nome repetido (maiúscula ou minúscula) = 409', r);
+  r = await api('POST', '/api/etiquetas', { nome: '   ' }, A);
+  let r4 = await api('PUT', '/api/etiquetas/' + E1, { cor: 'vermelho' }, A);
+  check(r.s === 400 && r4.s === 400, 'sem nome ou cor inválida = 400', [r.j, r4.j]);
+  r = await api('PUT', '/api/fornecedores/' + F + '/etiquetas', { etiquetas: [E1, E2, E2, 'x', -1] }, A);
+  check(r.s === 200 && r.j.etiquetas.length === 2, 'marca o fornecedor com 2 etiquetas (ignora repetidas e inválidas)', r.j);
+  r = await api('PUT', '/api/fornecedores/' + G + '/etiquetas', { etiquetas: [E1] }, A);
+  r = await api('GET', '/api/fornecedores', null, A);
+  const doF = (r.j.fornecedores || []).filter(f => f.id === F)[0] || {};
+  check(doF.etiquetas && doF.etiquetas.length === 2 && doF.etiquetas.every(e => e.nome && /^#/.test(e.cor)), 'a lista de fornecedores traz as etiquetas com nome e cor', doF.etiquetas);
+  r = await api('GET', '/api/fornecedores?etiqueta=' + E2, null, A);
+  check(r.s === 200 && r.j.fornecedores.length === 1 && r.j.fornecedores[0].id === F, 'filtra os fornecedores pela etiqueta', r.j.fornecedores);
+  r = await api('GET', '/api/fornecedores?etiqueta=sem', null, A);
+  check(r.s === 200 && !r.j.fornecedores.some(f => f.id === F || f.id === G), 'filtro "sem etiqueta"', r.j.fornecedores);
+  r = await api('GET', '/api/etiquetas', null, A);
+  const cont = {}; (r.j.etiquetas || []).forEach(e => { cont[e.nome] = e.total_fornecedores; });
+  check(cont.Cabos === 2 && cont.Preferidos === 1 && r.j.etiquetas[0].id === E1, 'cada etiqueta mostra quantos fornecedores tem, na ordem de criação', r.j.etiquetas);
+  r = await api('POST', '/api/busca', { consulta: 'cabo PP 3x2,5mm', etiqueta: E2 }, A);
+  check(r.s === 200 && r.j.total_com_item === 1 && r.j.fornecedores.every(f => f.fornecedor_id === F) && r.j.etiqueta_id === E2,
+    'busca só nos fornecedores com a etiqueta', [r.j.total_com_item, r.j.fornecedores]);
+  check(r.j.fornecedores[0].etiquetas.length === 2 && r.j.produtos[0].fornecedor.etiquetas.length === 2, 'o resultado da busca mostra as etiquetas do fornecedor', r.j.fornecedores[0]);
+  r = await api('POST', '/api/busca', { consulta: 'cabo PP 3x2,5mm', etiqueta: E1 }, A);
+  check(r.j.total_com_item === 2, 'com a etiqueta dos dois, os dois aparecem', r.j.total_com_item);
+  r = await api('POST', '/api/busca/lote', { itens: ['cabo PP 3x2,5mm', 'cabo flexível 4mm 750V'], etiqueta: E2 }, A);
+  check(r.s === 200 && r.j.itens[0].tem.length === 1 && r.j.itens[0].tem[0].nome === 'Flex Fast' && r.j.itens[1].tem.length === 0,
+    'cotação em lista só com os fornecedores da etiqueta', r.j.itens);
+  r = await api('GET', '/api/etiquetas', null, B);
+  check(r.s === 200 && r.j.etiquetas.length === 0, 'B não vê as etiquetas de A');
+  r = await api('PUT', '/api/etiquetas/' + E1, { nome: 'invasor' }, B);
+  r4 = await api('DELETE', '/api/etiquetas/' + E1, null, B);
+  const r5 = await api('PUT', '/api/fornecedores/' + F + '/etiquetas', { etiquetas: [] }, B);
+  check(r.s === 404 && r4.s === 404 && r5.s === 404, 'IDOR: B não muda, não exclui e não tira etiquetas de A', [r.s, r4.s, r5.s]);
+  r = await api('POST', '/api/fornecedores', { nome: 'Fornecedor do B', etiquetas: [E1] }, B);
+  check(r.s === 201 && r.j.fornecedor.etiquetas.length === 0, 'etiqueta de outra pessoa é ignorada', r.j);
+  await api('DELETE', '/api/fornecedores/' + r.j.fornecedor.id, null, B);
+  r = await api('PUT', '/api/etiquetas/' + E1, { nome: 'Cabos e fios', cor: '#0EA5E9' }, A);
+  check(r.s === 200 && r.j.etiqueta.nome === 'Cabos e fios' && r.j.etiqueta.cor === '#0ea5e9', 'renomeia e troca a cor', r.j);
+  r = await api('PUT', '/api/etiquetas/' + E2, { nome: 'CABOS E FIOS' }, A);
+  check(r.s === 409, 'renomear para um nome que já existe = 409', r);
+  r = await api('GET', '/api/fornecedores/' + F, null, A);
+  const atualF = r.j;
+  r = await api('PUT', '/api/fornecedores/' + F, Object.assign({}, atualF, { etiquetas: [E1] }), A);
+  check(r.s === 200 && r.j.fornecedor.etiquetas.length === 1 && r.j.fornecedor.etiquetas[0].nome === 'Cabos e fios' && r.j.fornecedor.email === atualF.email,
+    'editar o fornecedor troca as etiquetas (e mantém os dados)', r.j.fornecedor);
+  r = await api('PUT', '/api/fornecedores/' + F, Object.assign({}, atualF, { etiquetas: undefined }), A);
+  check(r.s === 200 && r.j.fornecedor.etiquetas.length === 1, 'editar sem mandar etiquetas não mexe nelas', r.j.fornecedor && r.j.fornecedor.etiquetas);
+  r = await api('POST', '/api/extracao/importar', { novo_fornecedor: { nome: 'Importado com etiqueta' }, nome_arquivo: 'Site importado.example', paginas: 1,
+    origem: 'site', texto: 'Cabo de alumínio multiplexado 2x16 mm² 0,6/1 kV, rolo de 100 m.', produtos: [{ nome: 'Cabo Multiplexado 2x16 mm²', codigo: 'MX-216' }],
+    etiquetas: [E2] }, A);
+  check(r.s === 201 && r.j.etiquetas.length === 1 && r.j.etiquetas[0].id === E2, 'importar catálogo já aplica as etiquetas escolhidas', r.j);
+  const FI = r.j.fornecedor_id;
+  r = await api('POST', '/api/extracao/importar', { fornecedor_id: FI, nome_arquivo: 'Outro catálogo', paginas: 1, origem: 'site',
+    texto: 'Cabo de alumínio quadruplex 4x16 mm² 0,6/1 kV.', produtos: [{ nome: 'Cabo Quadruplex 4x16 mm²', codigo: 'MX-416' }], etiquetas: [E1] }, A);
+  check(r.s === 201 && r.j.etiquetas.length === 2, 'importar outro catálogo soma etiquetas (não tira as que já tinha)', r.j.etiquetas);
+  r = await api('GET', '/api/fornecedores/' + FI, null, A);
+  check(r.j.catalogos.every(c => c.origem === 'site'), 'catálogo importado do site guarda a origem "site"', r.j.catalogos);
+  await api('DELETE', '/api/fornecedores/' + FI, null, A);
+  r = await api('DELETE', '/api/etiquetas/' + E2, null, A);
+  check(r.s === 200, 'exclui a etiqueta', r);
+  r = await api('GET', '/api/fornecedores/' + G, null, A);
+  check(r.s === 200 && r.j.etiquetas.length === 1 && r.j.etiquetas[0].id === E1, 'o fornecedor continua cadastrado, só sem a etiqueta excluída', r.j.etiquetas);
+
   r = await api('DELETE', '/api/fornecedores/' + G, null, A);
   check(r.s === 200, 'exclui o segundo fornecedor', r);
 

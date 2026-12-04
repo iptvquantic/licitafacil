@@ -33,6 +33,15 @@ const PASSOS = [
     id SERIAL PRIMARY KEY, usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
     plano VARCHAR(30) NOT NULL, status VARCHAR(20) NOT NULL DEFAULT 'pendente', observacao TEXT,
     criado_em TIMESTAMP DEFAULT NOW(), resolvido_em TIMESTAMP, resolvido_por INTEGER)`],
+  // v3.7: etiquetas do dono (nome e cor livres) para separar os fornecedores, como no WhatsApp Business
+  ['etiquetas', `CREATE TABLE IF NOT EXISTS etiquetas (
+    id SERIAL PRIMARY KEY, usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    nome VARCHAR(40) NOT NULL, cor VARCHAR(7) NOT NULL DEFAULT '#22c55e', ordem INTEGER DEFAULT 0,
+    criado_em TIMESTAMP DEFAULT NOW())`],
+  ['fornecedor_etiquetas', `CREATE TABLE IF NOT EXISTS fornecedor_etiquetas (
+    fornecedor_id INTEGER NOT NULL REFERENCES fornecedores(id) ON DELETE CASCADE,
+    etiqueta_id INTEGER NOT NULL REFERENCES etiquetas(id) ON DELETE CASCADE,
+    criado_em TIMESTAMP DEFAULT NOW(), PRIMARY KEY (fornecedor_id, etiqueta_id))`],
   ['catalogos.origem', `ALTER TABLE catalogos ADD COLUMN IF NOT EXISTS origem VARCHAR(30)`],
   ['catalogos.total_produtos', `ALTER TABLE catalogos ADD COLUMN IF NOT EXISTS total_produtos INTEGER DEFAULT 0`],
   ['catalogos.formato', `ALTER TABLE catalogos ADD COLUMN IF NOT EXISTS formato VARCHAR(30)`],
@@ -49,10 +58,12 @@ const PASSOS = [
   ['idx_produtos_usuario', `CREATE INDEX IF NOT EXISTS idx_produtos_usuario ON produtos(usuario_id)`],
   ['idx_produtos_fornecedor', `CREATE INDEX IF NOT EXISTS idx_produtos_fornecedor ON produtos(fornecedor_id)`],
   ['idx_produtos_catalogo', `CREATE INDEX IF NOT EXISTS idx_produtos_catalogo ON produtos(catalogo_id)`],
-  ['idx_pagamentos_status', `CREATE INDEX IF NOT EXISTS idx_pagamentos_status ON pagamentos(status)`]
+  ['idx_pagamentos_status', `CREATE INDEX IF NOT EXISTS idx_pagamentos_status ON pagamentos(status)`],
+  ['idx_etiquetas_usuario_nome', `CREATE UNIQUE INDEX IF NOT EXISTS idx_etiquetas_usuario_nome ON etiquetas(usuario_id, lower(nome))`],
+  ['idx_fornecedor_etiquetas_etiqueta', `CREATE INDEX IF NOT EXISTS idx_fornecedor_etiquetas_etiqueta ON fornecedor_etiquetas(etiqueta_id)`]
 ];
 
-const TABELAS_PROTEGIDAS = ['usuarios', 'fornecedores', 'catalogos', 'chunks', 'produtos', 'pagamentos'];
+const TABELAS_PROTEGIDAS = ['usuarios', 'fornecedores', 'catalogos', 'chunks', 'produtos', 'pagamentos', 'etiquetas', 'fornecedor_etiquetas'];
 
 // Liga RLS (sem policies) para fechar a Data API do Supabase. O backend usa o dono das tabelas, que não é afetado.
 // Segurança extra: só liga se o usuário atual for dono/bypass e confere a contagem antes e depois.
@@ -115,7 +126,10 @@ function migrar() {
         " AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'catalogos' AND column_name = 'ia_info')" +
         " AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'chunks' AND column_name = 'texto_norm')" +
         " AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'fornecedores' AND column_name = 'endereco')" +
-        " AND to_regclass('public.idx_pagamentos_status') IS NOT NULL AS pronto");
+        " AND to_regclass('public.idx_pagamentos_status') IS NOT NULL" +
+        // v3.7: etiquetas (sem esta conferência o atalho pulava a criação das tabelas novas em bancos já migrados)
+        " AND to_regclass('public.fornecedor_etiquetas') IS NOT NULL AND to_regclass('public.idx_fornecedor_etiquetas_etiqueta') IS NOT NULL" +
+        " AND to_regclass('public.idx_etiquetas_usuario_nome') IS NOT NULL AS pronto");
       pronto = !!(r.rows[0] && r.rows[0].pronto);
     } catch (_) { pronto = false; }
     if (!pronto) {

@@ -2,6 +2,7 @@
 // 1) PDF já organizado (formato do Prompt Mestre, JSON ou tabela): lê o texto e organiza sem gastar a IA.
 // 2) Senão, página por página: a IA lê a imagem de cada página (melhor para tabelas e PDFs "desenhados");
 //    sem IA, usa o texto do PDF ou OCR e a IA de texto organiza depois. Nada é gravado aqui: a pessoa confere e salva.
+// 3) Site do fornecedor (documento tipo "site", de js/site.js): cada página do site é texto; a IA organiza com o prompt de site.
 var Importador = (function () {
   'use strict';
 
@@ -80,7 +81,7 @@ var Importador = (function () {
     return numeros[0];
   }
 
-  // opcoes: { documento, inicio, fim, capacidades, usarIA, nomeArquivo, aoEvento(ev) }
+  // opcoes: { documento, inicio, fim, capacidades, usarIA, nomeArquivo, aoEvento(ev), fonteTexto ('site'), contextoInicial }
   function criar(opcoes) {
     var doc = opcoes.documento;
     var inicio = Math.max(1, parseInt(opcoes.inicio, 10) || 1);
@@ -93,7 +94,7 @@ var Importador = (function () {
       visao: !!(opcoes.usarIA && cap.ia && cap.visao),
       textoIA: !!(opcoes.usarIA && cap.ia),
       cotaAcabou: false,
-      contexto: '',
+      contexto: String(opcoes.contextoInicial || ''),
       cancelado: false,
       modelos: {},
       textos: {},
@@ -178,12 +179,12 @@ var Importador = (function () {
 
     // Sem IA de imagem: fica o texto do PDF (ou OCR, se a página for imagem); a IA de texto organiza no fim
     function semVisao(k, texto, erroVisao) {
-      var temTexto = texto.replace(/\s/g, '').length >= 60;
+      var temTexto = texto.replace(/\s/g, '').length >= 60 || doc.tipo === 'site';
       var obter = temTexto ? Promise.resolve(texto) : doc.ocrPagina(k, function (pct) { emitir({ tipo: 'ocr', pagina: k, pct: pct }); });
       if (!temTexto) registrar(k, { estado: 'lendo', metodo: 'ocr' });
       return obter.then(function (t) {
         registrar(k, {
-          estado: 'sem_ia', metodo: temTexto ? 'pdf_texto' : 'ocr', texto: String(t || ''),
+          estado: 'sem_ia', metodo: doc.tipo === 'site' ? 'site_texto' : (temTexto ? 'pdf_texto' : 'ocr'), texto: String(t || ''),
           erroIA: erroVisao ? (erroVisao.error || 'A IA não respondeu nesta página.') : '',
           motivosIA: erroVisao && Array.isArray(erroVisao.motivos) ? erroVisao.motivos.slice(0, 8) : []
         });
@@ -306,7 +307,7 @@ var Importador = (function () {
       // a IA gratuita às vezes responde vazio ou está ocupada: tenta de novo com outro modelo
       function pedirBloco(b, tentativa, evitar, continuarApos) {
         return apiPost('/api/extracao/estruturar-bloco', { texto: b.texto.slice(0, 16000), contexto: estado.contexto, evitar: evitar,
-          continuar_apos: continuarApos || '' }, { timeout: TEMPO_IA })
+          continuar_apos: continuarApos || '', fonte: opcoes.fonteTexto || '' }, { timeout: TEMPO_IA })
           .then(respostaIA)
           .catch(function (err) {
             if (err && err.code === 'COTA') { estado.cotaAcabou = true; throw err; }
@@ -353,9 +354,10 @@ var Importador = (function () {
     function resultado() {
       var lista = numeros.map(function (k) { return estado.paginas[k]; }).filter(Boolean);
       var metodos = lista.map(function (p) { return p.metodo; });
-      var origem = metodos.indexOf('ia_visao') >= 0 ? 'ia_visao'
-        : metodos.indexOf('ia_texto') >= 0 ? 'ia_texto'
-          : (doc.tipo === 'imagens' ? 'imagem_ocr' : (metodos.indexOf('ocr') >= 0 ? 'ocr_navegador' : 'pdf_navegador'));
+      var origem = doc.tipo === 'site' ? 'site'
+        : metodos.indexOf('ia_visao') >= 0 ? 'ia_visao'
+          : metodos.indexOf('ia_texto') >= 0 ? 'ia_texto'
+            : (doc.tipo === 'imagens' ? 'imagem_ocr' : (metodos.indexOf('ocr') >= 0 ? 'ocr_navegador' : 'pdf_navegador'));
       return {
         paginas: lista,
         produtos: juntarProdutos(lista),

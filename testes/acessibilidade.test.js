@@ -28,8 +28,17 @@ function esperarAnimacoes(pg) {
     const r = await fetch(API_URL + '/api/fornecedores', { method: 'POST', headers: h, body: JSON.stringify({ nome: 'Acessibilidade Ltda', whatsapp: '11999998888', email: 'a@b.com.br' }) });
     const f = (await r.json()).fornecedor;
     await fetch(API_URL + '/api/extracao/texto/' + f.id, { method: 'POST', headers: h, body: JSON.stringify({ texto: 'PRODUTO 1\nNome: Cabo PP 3x2,5mm² 500V\nCódigo: PP-325\nNorma: NBR 13249\nPreço: R$ 8,90\nUnidade: metro\n\nPRODUTO 2\nNome: Cabo flexível 2,5mm²\nCódigo: FX-25\nTensão: 750V' }) });
+    // etiquetas com cores claras e escuras (o contraste do texto não pode depender da cor)
+    const etqs = [];
+    for (const [nome, cor] of [['Amarelo ' + Date.now(), '#eab308'], ['Roxo ' + Date.now(), '#6d28d9'], ['Cinza ' + Date.now(), '#78716c']]) {
+      const e = await (await fetch(API_URL + '/api/etiquetas', { method: 'POST', headers: h, body: JSON.stringify({ nome: nome, cor: cor }) })).json();
+      if (e.etiqueta) etqs.push(e.etiqueta.id);
+    }
+    await fetch(API_URL + '/api/fornecedores/' + f.id + '/etiquetas', { method: 'PUT', headers: h, body: JSON.stringify({ etiquetas: etqs }) });
+    window.__etqsTeste = etqs;
     return f.id;
   });
+  const etqsTeste = await p.evaluate(() => window.__etqsTeste || []);
   const telas = [
     ['busca', SITE + '/#busca', async () => { await p.fill('#campo-busca', 'cabo PP 3x2,5mm'); await p.click('#btn-buscar'); await p.waitForSelector('#resultados .tabela'); }],
     ['busca (só parecido)', SITE + '/#busca', async () => { await p.fill('#campo-busca', 'cabo flexível 4mm 750V'); await p.click('#btn-buscar'); await p.waitForSelector('#resultados .res-forn-item.parecido'); }],
@@ -38,7 +47,34 @@ function esperarAnimacoes(pg) {
       await p.click('#btn-cotacao');
       await p.waitForSelector('#cot-resultado .cot-lista');
     }],
-    ['fornecedores', SITE + '/#fornecedores', async () => { await p.waitForSelector('#lista-fornecedores .tabela'); }],
+    ['fornecedores', SITE + '/#fornecedores', async () => { await p.waitForSelector('#lista-fornecedores .tabela'); await p.waitForSelector('#filtro-etiquetas .etq-filtro'); }],
+    ['fornecedores filtrados por etiqueta', SITE + '/#fornecedores', async () => {
+      await p.waitForSelector('#filtro-etiquetas .etq-filtro');
+      await p.click('#filtro-etiquetas .etq-filtro[data-valor="' + etqsTeste[0] + '"]');
+    }, false, async () => { await p.click('#filtro-etiquetas .etq-filtro[data-valor=""]'); }],
+    ['etiquetas (gerenciar e trocar a cor)', SITE + '/#fornecedores', async () => {
+      await p.waitForSelector('#filtro-etiquetas .etq-gerenciar');
+      await p.click('#filtro-etiquetas .etq-gerenciar');
+      await p.waitForSelector('#modal-etiquetas.open #etq-lista .etq-item');
+      await p.click('#etq-lista .etq-item [data-acao="etq-editar-cor"]');
+      await p.waitForSelector('#etq-lista .etq-paleta');
+    }, false, async () => { await p.keyboard.press('Escape'); }],
+    ['etiquetas do fornecedor (janela)', SITE + '/#fornecedores', async () => {
+      await p.waitForSelector('#lista-fornecedores [data-acao="etq-fornecedor"]');
+      await p.click('#lista-fornecedores .tabela [data-acao="etq-fornecedor"]');
+      await p.waitForSelector('#modal-etq-forn.open .etq-opcao');
+    }, false, async () => { await p.keyboard.press('Escape'); }],
+    ['busca filtrada por etiqueta', SITE + '/#busca', async () => {
+      await p.waitForSelector('#busca-etq-area:not(.hidden)');
+      await p.selectOption('#busca-etiqueta', String(etqsTeste[0]));
+      await p.fill('#campo-busca', 'cabo PP 3x2,5mm'); await p.click('#btn-buscar');
+      await p.waitForSelector('#resultados .filtro-ativo');
+    }, false, async () => { await p.selectOption('#busca-etiqueta', ''); }],
+    ['adicionar pelo site', SITE + '/#fornecedor/' + fid + '/adicionar', async () => {
+      await p.waitForSelector('#painel-adicionar:not(.hidden)');
+      await p.click('#painel-adicionar [data-modo="site"]');
+      await p.waitForSelector('#entrada-site:not(.hidden)');
+    }, false, async () => { await p.click('#painel-adicionar [data-modo="arquivo"]'); }],
     ['produtos', SITE + '/#fornecedor/' + fid, async () => { await p.waitForSelector('#tbody-produtos tr'); }],
     ['produto à mão (formulário)', SITE + '/#fornecedor/' + fid, async () => {
       await p.waitForSelector('#tbody-produtos tr');
@@ -103,7 +139,12 @@ function esperarAnimacoes(pg) {
       if (depois) await depois();
     }
   }
-  await p.evaluate(async (id) => { await fetch(API_URL + '/api/fornecedores/' + id, { method: 'DELETE', headers: { Authorization: 'Bearer ' + localStorage.getItem('lf_token') } }); localStorage.setItem('tema', 'dark'); }, fid);
+  await p.evaluate(async (dados) => {
+    const h = { Authorization: 'Bearer ' + localStorage.getItem('lf_token') };
+    await fetch(API_URL + '/api/fornecedores/' + dados.fid, { method: 'DELETE', headers: h });
+    for (const id of dados.etqs) await fetch(API_URL + '/api/etiquetas/' + id, { method: 'DELETE', headers: h });
+    localStorage.setItem('tema', 'dark');
+  }, { fid: fid, etqs: etqsTeste });
   await b.close();
   console.log('\nViolações graves/críticas: ' + total);
 })();
