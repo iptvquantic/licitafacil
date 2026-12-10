@@ -72,6 +72,46 @@ async function acharFornecedor(executor, usuarioId, dominio, dados) {
   return null;
 }
 
+function chaveTexto(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+// Produtos que o fornecedor já tem em OUTROS catálogos (PDF, colado, à mão): não entram de novo
+async function chavesExistentes(fornecedorId, exceto) {
+  const r = await db.query('SELECT nome, codigo FROM produtos WHERE fornecedor_id = $1' + (exceto ? ' AND catalogo_id <> $2' : ''),
+    exceto ? [fornecedorId, exceto] : [fornecedorId]);
+  const nomes = new Set();
+  const codigos = new Set();
+  r.rows.forEach(function (p) {
+    nomes.add(chaveTexto(p.nome) + '|' + chaveTexto(p.codigo));
+    const c = chaveTexto(p.codigo).replace(/ /g, '');
+    if (c.length >= 3) codigos.add(c);
+  });
+  return { nomes: nomes, codigos: codigos };
+}
+function semRepetidos(produtos, existentes) {
+  if (!existentes || (!existentes.nomes.size && !existentes.codigos.size)) return produtos;
+  return produtos.filter(function (p) {
+    if (!p || typeof p !== 'object') return false;
+    const c = chaveTexto(p.codigo).replace(/ /g, '');
+    if (c.length >= 3 && existentes.codigos.has(c)) return false;
+    return !existentes.nomes.has(chaveTexto(p.nome) + '|' + chaveTexto(p.codigo));
+  });
+}
+// Correção do nome e da descrição: só em fornecedor que só tem catálogos desta leitura (criado por ela), nunca nos do dono
+async function corrigirFornecedor(fornecedorId, dominio, corrigir) {
+  if (!corrigir || typeof corrigir !== 'object') return [];
+  const outros = await db.query('SELECT count(*)::int AS n FROM catalogos c WHERE c.fornecedor_id = $1 AND NOT (' + SQL_CATALOGO_DA_LEITURA.replace(/\$3/g, '$2').replace(/\$4/g, '$3') + ')',
+    [fornecedorId, nomeCatalogo(dominio), 'Site ' + dominio]);
+  if (outros.rows[0].n > 0) return [];
+  const sets = [];
+  const vals = [];
+  const feitos = [];
+  if (corrigir.nome && String(corrigir.nome).trim()) { vals.push(String(corrigir.nome).trim().slice(0, 255)); sets.push('nome = $' + vals.length); feitos.push('nome'); }
+  if (corrigir.especialidade != null) { vals.push(String(corrigir.especialidade).trim().slice(0, 2000) || null); sets.push('observacoes = $' + vals.length); feitos.push('especialidade'); }
+  if (!sets.length) return [];
+  vals.push(fornecedorId);
+  await db.query('UPDATE fornecedores SET ' + sets.join(', ') + ', atualizado_em = NOW() WHERE id = $' + vals.length, vals);
+  return feitos;
+}
+
 // Etiquetas pelo nome (como no WhatsApp Business): usa a que já existe com o mesmo nome ou cria; só soma, nunca tira
 async function etiquetarPorNome(usuarioId, fornecedorId, nomes) {
   const lista = (Array.isArray(nomes) ? nomes : []).map(etiquetas.limparNome).filter(Boolean).slice(0, 10);
@@ -101,16 +141,17 @@ async function receberParte(usuario, corpo) {
   const parte = Math.max(1, parseInt(corpo.parte, 10) || 1);
   const total = Math.max(parte, parseInt(corpo.total, 10) || 1);
 
-  if (parte > 1) {
+  const continuacao = parte > 1 && !parseInt(corpo.catalogo_id, 10);
+  if (parte > 1 && !continuacao) {
     const catalogoId = parseInt(corpo.catalogo_id, 10);
-    if (!catalogoId) throw new ErroColeta('Falta o catálogo da parte 1.');
     const c = (await db.query(
-      'SELECT c.id FROM catalogos c JOIN fornecedores f ON f.id = c.fornecedor_id WHERE c.id = $1 AND f.usuario_id = $2 AND ' + SQL_CATALOGO_DA_LEITURA,
+      'SELECT c.id, c.fornecedor_id FROM catalogos c JOIN fornecedores f ON f.id = c.fornecedor_id WHERE c.id = $1 AND f.usuario_id = $2 AND ' + SQL_CATALOGO_DA_LEITURA,
       [catalogoId, usuario.id, nomeCatalogo(dominio), 'Site ' + dominio])).rows[0];
     if (!c) throw new ErroColeta('Catálogo do site não encontrado.', 404);
-    if (!produtos.length) return { ok: true, catalogo_id: catalogoId, produtos: 0, parte: parte, total: total };
-    const r = await indexacao.acrescentarProdutos({ usuarioId: usuario.id, catalogoId: catalogoId, produtos: produtos });
-    return Object.assign({ ok: true, parte: parte, total: total }, r);
+    const novos = semRepetidos(produtos, await chavesExistentes(c.fornecedor_id, catalogoId));
+    if (!novos.length) return { ok: true, catalogo_id: catalogoId, produtos: 0, repetidos: produtos.length, parte: parte, total: total };
+    const r = await indexacao.acrescentarProdutos({ usuarioId: usuario.id, catalogoId: catalogoId, produtos: novos });
+    return Object.assign({ ok: true, parte: parte, total: total, repetidos: produtos.length - novos.length }, r);
   }
 
   const dados = extrator.normalizarFornecedor(corpo.fornecedor || {}) || {};
@@ -118,20 +159,30 @@ async function receberParte(usuario, corpo) {
   const relatorio = String(corpo.relatorio || '').slice(0, 280);
   const achado = await acharFornecedor(db, usuario.id, dominio, dados);
   // lida de novo: o catálogo anterior do mesmo site é trocado pelo novo (só os criados por esta leitura)
+  let repetidos = 0;
+  let produtosNovos = produtos;
+  let corrigidos = [];
   if (achado) {
-    const antigos = (await db.query('SELECT c.id FROM catalogos c WHERE c.fornecedor_id = $1 AND $2::text IS NOT NULL AND ' + SQL_CATALOGO_DA_LEITURA,
-      [achado.id, 'x', nomeCatalogo(dominio), 'Site ' + dominio])).rows;
-    if (antigos.length && !corpo.substituir) {
-      throw new ErroColeta('Este site já foi lido para este fornecedor.', 409, 'JA_IMPORTADO');
+    if (!continuacao) {
+      const antigos = (await db.query('SELECT c.id FROM catalogos c WHERE c.fornecedor_id = $1 AND $2::text IS NOT NULL AND ' + SQL_CATALOGO_DA_LEITURA,
+        [achado.id, 'x', nomeCatalogo(dominio), 'Site ' + dominio])).rows;
+      if (antigos.length && !corpo.substituir) {
+        throw new ErroColeta('Este site já foi lido para este fornecedor.', 409, 'JA_IMPORTADO');
+      }
+      for (const a of antigos) await db.query('DELETE FROM catalogos WHERE id = $1 AND fornecedor_id = $2', [a.id, achado.id]);
+      corrigidos = await corrigirFornecedor(achado.id, dominio, corpo.corrigir);
     }
-    for (const a of antigos) await db.query('DELETE FROM catalogos WHERE id = $1 AND fornecedor_id = $2', [a.id, achado.id]);
+    // o que o fornecedor já tem em outros catálogos (ex.: PDF importado antes) não entra repetido
+    produtosNovos = semRepetidos(produtos, await chavesExistentes(achado.id));
+    repetidos = produtos.length - produtosNovos.length;
   }
-  if (!produtos.length) {
-    // site sem produtos identificados: cadastra (ou completa) só o fornecedor, sem catálogo vazio
+  if (!produtosNovos.length) {
+    // site sem produtos novos: cadastra (ou completa) só o fornecedor, sem catálogo vazio
     if (achado) {
       const campos = await indexacao.completarFornecedor(db, achado.id, dados);
       await etiquetarPorNome(usuario.id, achado.id, corpo.etiquetas);
-      return { ok: true, fornecedor_id: achado.id, fornecedor_criado: false, catalogo_id: null, produtos: 0, fornecedor_atualizado: campos, motivo: achado.motivo };
+      return { ok: true, fornecedor_id: achado.id, fornecedor_criado: false, catalogo_id: null, produtos: 0, repetidos: repetidos,
+        fornecedor_atualizado: campos, corrigido: corrigidos, motivo: achado.motivo };
     }
     if (!dados.nome) throw new ErroColeta('Sem nome do fornecedor.');
     const novo = await db.query(
@@ -152,7 +203,7 @@ async function receberParte(usuario, corpo) {
     paginas: parseInt(corpo.paginas, 10) || 0,
     origem: 'site',
     texto: '',
-    produtos: produtos,
+    produtos: produtosNovos,
     resumos: [],
     completarFornecedor: true,
     infoIA: relatorio,
@@ -160,7 +211,7 @@ async function receberParte(usuario, corpo) {
   });
   if (relatorio) await db.query('UPDATE catalogos SET ia_info = $1 WHERE id = $2', [relatorio, out.catalogo_id]).catch(function () {});
   await etiquetarPorNome(usuario.id, out.fornecedor_id, corpo.etiquetas);
-  return Object.assign({ ok: true, parte: 1, total: total, motivo: achado ? achado.motivo : null }, out);
+  return Object.assign({ ok: true, parte: parte, total: total, motivo: achado ? achado.motivo : null, repetidos: repetidos, corrigido: corrigidos }, out);
 }
 
 module.exports = { criarToken, usarToken, receberParte, ErroColeta, dominioDe, MAX_PRODUTOS_PARTE };

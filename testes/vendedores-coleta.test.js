@@ -105,6 +105,28 @@ async function api(method, caminho, body, token, cab) {
   check(r.s === 201 && r.j.fornecedor_id === FC && r.j.fornecedor_criado === false, 'leitura completa entra no mesmo fornecedor sem conflito com o catálogo antigo', r.j);
   r = await api('GET', '/api/fornecedores/' + FC, null, A);
   check(r.j.total_produtos === 2 && r.j.catalogos.length === 2, 'catálogo antigo continua e o novo soma', { t: r.j.total_produtos, c: r.j.catalogos.map(function (c) { return c.nome_arquivo; }) });
+  // produtos que o fornecedor já tem (PDF importado antes) não entram repetidos
+  r = await api('POST', '/api/extracao/importar', { novo_fornecedor: { nome: 'Balcão Teste', site: 'https://www.balcaoteste.com.br' }, nome_arquivo: 'Balcão - Parte 1.pdf',
+    formato: 'json', produtos: [{ nome: 'Registro gaveta 3/4', codigo: 'RG34' }, { nome: 'Joelho 90 25mm', codigo: 'J9025' }] }, A);
+  const FB = r.j.fornecedor_id;
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'balcaoteste.com.br', parte: 1, total: 2, fornecedor: { nome: 'Balcão Teste' },
+    produtos: [{ nome: 'Registro gaveta 3/4', codigo: 'RG34' }, { nome: 'JOELHO 90 25MM', codigo: 'j-9025' }] }, null, { 'X-Coleta': CH });
+  check(r.s === 201 && r.j.catalogo_id === null && r.j.repetidos === 2, 'parte 1 toda repetida: não cria catálogo vazio', r.j);
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'balcaoteste.com.br', parte: 2, total: 2, catalogo_id: null,
+    produtos: [{ nome: 'Registro gaveta 3/4', codigo: 'RG34' }, { nome: 'Tubo PVC 25mm', codigo: 'TP25' }] }, null, { 'X-Coleta': CH });
+  check((r.s === 200 || r.s === 201) && r.j.catalogo_id && r.j.produtos === 1 && r.j.repetidos === 1, 'parte seguinte cria o catálogo só com o que é novo', r.j);
+  r = await api('GET', '/api/fornecedores/' + FB, null, A);
+  check(r.j.total_produtos === 3, 'fornecedor fica com 3 produtos (sem repetidos)', r.j.total_produtos);
+  // correção de nome: só no fornecedor criado pela leitura
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'balcaoteste.com.br', parte: 1, total: 1, substituir: true, corrigir: { nome: 'Nome Errado' },
+    produtos: [{ nome: 'Tubo PVC 25mm', codigo: 'TP25' }], fornecedor: { nome: 'Balcão Teste' } }, null, { 'X-Coleta': CH });
+  r = await api('GET', '/api/fornecedores/' + FB, null, A);
+  check(r.j.nome === 'Balcão Teste', 'não renomeia fornecedor que tem catálogo do dono', r.j.nome);
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'etiquetado.com.br', parte: 1, total: 1, substituir: true, corrigir: { nome: 'Isomix Isopor', especialidade: '' },
+    produtos: [{ nome: 'Placa EPS 40mm', codigo: 'EPS40' }], fornecedor: { nome: 'Isopor Teste' } }, null, { 'X-Coleta': CH });
+  check(r.s === 201 && (r.j.corrigido || []).indexOf('nome') >= 0, 'corrige o nome do fornecedor criado pela leitura', r.j);
+  r = await api('GET', '/api/fornecedores/' + FE, null, A);
+  check(r.j.nome === 'Isomix Isopor' && !r.j.observacoes, 'nome corrigido e descrição limpa', { n: r.j.nome, o: r.j.observacoes });
   r = await api('GET', '/api/fornecedores', null, B);
   check(r.s === 200 && r.j.total === 0, 'nada do envio aparece na outra conta', r.j && r.j.total);
   // CORS: as outras rotas continuam fechadas para sites de fora

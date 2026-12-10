@@ -131,7 +131,8 @@ function formatarCNPJ(c) {
 
 function formatarTelefone(t) {
   var d = digitos(t);
-  if (/^0800\d{7}$/.test(d)) return '0800 ' + d.slice(4, 7) + ' ' + d.slice(7);
+  if (/^0[3589]00\d{7}$/.test(d)) return d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+  if (/^400\d{5}$/.test(d)) return d.slice(0, 4) + '-' + d.slice(4);
   if (d.length === 13 && d.slice(0, 2) === '55') d = d.slice(2);
   if (d.length === 12 && d.slice(0, 2) === '55') d = d.slice(2);
   if (d.length === 11) return '(' + d.slice(0, 2) + ') ' + d.slice(2, 7) + '-' + d.slice(7);
