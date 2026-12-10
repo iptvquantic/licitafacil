@@ -2325,7 +2325,7 @@ function gerarChaveColeta() {
   var botao = $('btn-coleta-chave');
   if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
   apiPost('/api/coleta/token', {}).then(function (r) {
-    $('coleta-chave').value = r.token;
+    $('coleta-chave').textContent = r.token;
     $('coleta-chave-validade').textContent = 'Vale até ' + new Date(r.expira_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '. Não compartilhe.';
     mostrar('coleta-chave-area', true);
     var card = $('card-coleta');
@@ -2596,6 +2596,9 @@ function aoClicar(e) {
     case 'editar-fornecedor': abrirModalFornecedor(id); break;
     case 'add-contato': adicionarContatoForm(); break;
     case 'gerar-chave-coleta': gerarChaveColeta(); break;
+    case 'copiar-chave-coleta':
+      copiarTexto($('coleta-chave').textContent || '').then(function () { showToast('Chave copiada.', 'success'); }, function () { showToast('Selecione a chave e use Ctrl+C.', 'info'); });
+      break;
     case 'del-contato': removerContatoForm(parseInt(el.getAttribute('data-i'), 10) || 0); break;
     case 'excluir-fornecedor': pedirExclusaoFornecedor(id); break;
     case 'recarregar-fornecedores': carregarFornecedores(); break;
