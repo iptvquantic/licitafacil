@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.11';
+  var VERSAO = '2.12';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -25,6 +25,21 @@
   function log(msg) { X.erros.length < 200 && X.erros.push(String(msg).slice(0, 300)); }
   function agora() { return Date.now() - INICIO; }
   function tempoAcabou() { return agora() > CFG.tempoMaxMs; }
+  function lista(nl) { var a = []; if (!nl) return a; for (var i = 0; i < nl.length; i++) a.push(nl[i]); return a; }
+  var AP = {
+    forEach: { call: function (nl, fn, ctx) { var a = lista(nl); for (var i = 0; i < a.length; i++) fn.call(ctx, a[i], i, a); } },
+    map: { call: function (nl, fn, ctx) { var a = lista(nl); var r = []; for (var i = 0; i < a.length; i++) r.push(fn.call(ctx, a[i], i, a)); return r; } },
+    filter: { call: function (nl, fn, ctx) { var a = lista(nl); var r = []; for (var i = 0; i < a.length; i++) if (fn.call(ctx, a[i], i, a)) r.push(a[i]); return r; } },
+    slice: { call: function (nl, ini, fim) { var a = lista(nl); var r = []; var n = a.length; ini = ini == null ? 0 : (ini < 0 ? Math.max(n + ini, 0) : Math.min(ini, n)); fim = fim == null ? n : (fim < 0 ? Math.max(n + fim, 0) : Math.min(fim, n)); for (var i = ini; i < fim; i++) r.push(a[i]); return r; } }
+  };
+  // JSON sem o toJSON que bibliotecas antigas (Prototype.js) põem nos arrays
+  function jsonSeguro(o) {
+    var guardados = [];
+    [Array.prototype, Object.prototype, String.prototype, Number.prototype, Boolean.prototype].forEach(function (pr) {
+      if (Object.prototype.hasOwnProperty.call(pr, 'toJSON')) { guardados.push([pr, pr.toJSON]); try { delete pr.toJSON; } catch (e) { /* ok */ } }
+    });
+    try { return JSON.stringify(o); } finally { guardados.forEach(function (g) { g[0].toJSON = g[1]; }); }
+  }
   function limpo(s) { return String(s == null ? '' : s).replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/[ \t\f\v]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim(); }
   function curto(s, n) { s = limpo(s); return s.length > n ? s.slice(0, n) : s; }
   function mesmoSite(host) { return String(host || '').toLowerCase().replace(/^www\d?\./, '') === BASE; }
@@ -177,7 +192,7 @@
       saida.push(n);
       ['@graph', 'itemListElement', 'item', 'hasVariant', 'mainEntity', 'about'].forEach(function (k) { if (n[k] && typeof n[k] === 'object') visitar(n[k], prof + 1); });
     }
-    Array.prototype.forEach.call(doc.querySelectorAll('script[type*="ld+json"]'), function (s) {
+    AP.forEach.call(doc.querySelectorAll('script[type*="ld+json"]'), function (s) {
       var t = (s.textContent || '').trim();
       if (!t) return;
       try { visitar(JSON.parse(t), 0); } catch (e) {
@@ -203,10 +218,10 @@
   }
   function microdados(doc) {
     var lista = [];
-    Array.prototype.forEach.call(doc.querySelectorAll('[itemtype*="schema.org/Product"]'), function (el) {
+    AP.forEach.call(doc.querySelectorAll('[itemtype*="schema.org/Product"]'), function (el) {
       if (lista.length > 50) return;
       var p = {};
-      Array.prototype.forEach.call(el.querySelectorAll('[itemprop]'), function (c) {
+      AP.forEach.call(el.querySelectorAll('[itemprop]'), function (c) {
         var k = c.getAttribute('itemprop');
         if (!k || p[k]) return;
         var v = c.getAttribute('content') || c.getAttribute('value') || (/^(META|LINK)$/.test(c.tagName) ? c.getAttribute('href') : textoDe(c, 2000));
@@ -218,7 +233,7 @@
   }
   function metas(doc) {
     var m = {};
-    Array.prototype.forEach.call(doc.querySelectorAll('meta[property],meta[name]'), function (el) {
+    AP.forEach.call(doc.querySelectorAll('meta[property],meta[name]'), function (el) {
       var k = (el.getAttribute('property') || el.getAttribute('name') || '').toLowerCase();
       if (/^(og:(type|title|description|site_name)|product:|description$|keywords$|generator$|twitter:(title|description|data\d|label\d))/.test(k)) {
         var v = el.getAttribute('content');
@@ -238,7 +253,7 @@
   }
   function semMolduras(el) {
     var c = el.cloneNode(true);
-    Array.prototype.forEach.call(c.querySelectorAll('header,footer,nav,aside,script,style,noscript,svg,iframe,form[role=search],[class*="cookie"],[id*="cookie"],[class*="newsletter"],[class*="breadcrumb"],[class*="share"],[class*="social"],[class*="menu"],[id*="menu"],[class*="modal"],[class*="popup"]'), function (x) {
+    AP.forEach.call(c.querySelectorAll('header,footer,nav,aside,script,style,noscript,svg,iframe,form[role=search],[class*="cookie"],[id*="cookie"],[class*="newsletter"],[class*="breadcrumb"],[class*="share"],[class*="social"],[class*="menu"],[id*="menu"],[class*="modal"],[class*="popup"]'), function (x) {
       if (x !== c) x.remove();
     });
     return c;
@@ -246,20 +261,20 @@
 
   function tabelas(el) {
     var saida = [];
-    Array.prototype.forEach.call(el.querySelectorAll('table'), function (t) {
+    AP.forEach.call(el.querySelectorAll('table'), function (t) {
       if (saida.length >= 12 || t.querySelector('table')) return; // tabela de diagramação (tem outra dentro): fica só a de dentro
       var linhas = [];
-      Array.prototype.forEach.call(t.querySelectorAll('tr'), function (tr) {
+      AP.forEach.call(t.querySelectorAll('tr'), function (tr) {
         if (linhas.length >= 150) return;
-        var cels = Array.prototype.map.call(tr.querySelectorAll('th,td'), function (c) { return curto(textoDe(c, 400), 300); });
+        var cels = AP.map.call(tr.querySelectorAll('th,td'), function (c) { return curto(textoDe(c, 400), 300); });
         if (cels.length && cels.some(function (x) { return x; })) linhas.push(cels.slice(0, 16));
       });
       if (linhas.length) saida.push(linhas);
     });
-    Array.prototype.forEach.call(el.querySelectorAll('dl'), function (dl) {
+    AP.forEach.call(el.querySelectorAll('dl'), function (dl) {
       if (saida.length >= 16) return;
       var linhas = [];
-      Array.prototype.forEach.call(dl.querySelectorAll('dt'), function (dt) {
+      AP.forEach.call(dl.querySelectorAll('dt'), function (dt) {
         var dd = dt.nextElementSibling;
         if (dd && dd.tagName === 'DD') linhas.push([curto(textoDe(dt, 200), 150), curto(textoDe(dd, 600), 500)]);
       });
@@ -270,7 +285,7 @@
   // Blocos de conteúdo (título h2–h5 + o texto que vem logo depois): sites que listam as linhas de produto em seções ou cartões
   function blocosDe(el) {
     var saida = [];
-    Array.prototype.forEach.call(el.querySelectorAll('h2,h3,h4,h5'), function (h) {
+    AP.forEach.call(el.querySelectorAll('h2,h3,h4,h5'), function (h) {
       if (saida.length >= 80) return;
       var titulo = curto(textoDe(h, 300), 150);
       if (!titulo || titulo.length < 3) return;
@@ -298,7 +313,7 @@
       var alvos = [];
       var vistosId = {};
       var aqui = location.pathname.replace(/\/+$/, '');
-      Array.prototype.forEach.call(doc.querySelectorAll('a[href*="#"]'), function (a) {
+      AP.forEach.call(doc.querySelectorAll('a[href*="#"]'), function (a) {
         var href = a.getAttribute('href') || '';
         var i = href.indexOf('#');
         var antes = href.slice(0, i).replace(/^https?:\/\/[^/]+/i, '');
@@ -313,7 +328,7 @@
       });
       if (alvos.length < 2) return saida;
       alvos.sort(function (a, b) { return a.el === b.el ? 0 : (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1); });
-      var todos = Array.prototype.slice.call(doc.querySelectorAll('h1,h2,h3,h4,h5,h6'));
+      var todos = AP.slice.call(doc.querySelectorAll('h1,h2,h3,h4,h5,h6'));
       alvos.forEach(function (al, n) {
         if (!RE_SECAO_PRODUTO.test(al.rotulo + ' ' + al.id) || saida.length >= 300) return;
         var fim = alvos[n + 1] ? alvos[n + 1].el : null;
@@ -359,11 +374,11 @@
   }
   function selecoes(el) {
     var saida = [];
-    Array.prototype.forEach.call(el.querySelectorAll('select'), function (s) {
+    AP.forEach.call(el.querySelectorAll('select'), function (s) {
       if (saida.length >= 8) return;
       var nome = s.getAttribute('data-attribute_name') || s.getAttribute('name') || s.id || '';
       var rot = s.id && el.querySelector('label[for="' + s.id.replace(/"/g, '') + '"]');
-      var ops = Array.prototype.map.call(s.querySelectorAll('option'), function (o) { return curto(o.textContent, 120); })
+      var ops = AP.map.call(s.querySelectorAll('option'), function (o) { return curto(o.textContent, 120); })
         .filter(function (o) { return o && !/^(escolha|selecione|choose|select|--)/i.test(o); });
       if (ops.length && ops.length <= 200) saida.push({ nome: curto((rot && rot.textContent) || nome, 80), opcoes: ops.slice(0, 120) });
     });
@@ -377,7 +392,7 @@
     }
     var el = doc.querySelector('[class*="breadcrumb"],[id*="breadcrumb"],nav[aria-label*="read"],.woocommerce-breadcrumb,.breadcrumbs,.trilha,[class*="caminho"]');
     if (!el) return '';
-    var partes = Array.prototype.map.call(el.querySelectorAll('a,span,li'), function (a) { return limpo(a.textContent); })
+    var partes = AP.map.call(el.querySelectorAll('a,span,li'), function (a) { return limpo(a.textContent); })
       .filter(function (t, i, arr) { return t && t.length < 80 && arr.indexOf(t) === i && !/^[>/»›|•·-]$/.test(t); });
     return partes.length ? partes.join(' > ').slice(0, 400) : curto(el.textContent, 300);
   }
@@ -430,7 +445,7 @@
     var baseDoc = doc.querySelector('base[href]');
     var b = base;
     if (baseDoc) { try { b = new URL(baseDoc.getAttribute('href'), base).href; } catch (e) { /* mantém */ } }
-    Array.prototype.forEach.call((raiz || doc).querySelectorAll('a[href]'), function (a) {
+    AP.forEach.call((raiz || doc).querySelectorAll('a[href]'), function (a) {
       var href = a.getAttribute('href');
       if (!href || /^(#|mailto:|tel:|javascript:|data:|sms:|whatsapp:)/i.test(href)) return;
       var u;
@@ -446,7 +461,7 @@
   }
 
   function contatosDe(doc, texto, url) {
-    Array.prototype.forEach.call(doc.querySelectorAll('a[href]'), function (a) {
+    AP.forEach.call(doc.querySelectorAll('a[href]'), function (a) {
       var h = a.getAttribute('href') || '';
       if (/^tel:/i.test(h)) { var t = decodeURIComponentSeguro(h.slice(4)).trim(); if (t && R.empresa.tel.indexOf(t) < 0 && R.empresa.tel.length < 40) R.empresa.tel.push(t); }
       else if (/^mailto:/i.test(h)) { var e = decodeURIComponentSeguro(h.slice(7).split('?')[0]).trim().toLowerCase(); if (/@/.test(e) && R.empresa.email.indexOf(e) < 0 && R.empresa.email.length < 40) R.empresa.email.push(e); }
@@ -527,8 +542,8 @@
   function menusDe(doc) {
     var conts = doc.querySelectorAll('nav,header,[class*="menu"],[id*="menu"],[class*="departament"],[class*="categor"]');
     var vistos = {};
-    Array.prototype.forEach.call(conts, function (c) {
-      Array.prototype.forEach.call(c.querySelectorAll('a[href]'), function (a) {
+    AP.forEach.call(conts, function (c) {
+      AP.forEach.call(c.querySelectorAll('a[href]'), function (a) {
         if (R.menus.length >= 800) return;
         var t = curto(a.textContent || a.getAttribute('title') || '', 100);
         var h = a.getAttribute('href') || '';
@@ -730,11 +745,11 @@
         var produto = /product|produto|item|loja|shop|catalog/i.test(url);
         R.sitemaps.push(url);
         var filhos = [];
-        Array.prototype.forEach.call(doc.getElementsByTagName('sitemap'), function (s) {
+        AP.forEach.call(doc.getElementsByTagName('sitemap'), function (s) {
           var loc = s.getElementsByTagName('loc')[0];
           if (loc && loc.textContent) filhos.push(loc.textContent.trim());
         });
-        Array.prototype.forEach.call(doc.getElementsByTagName('url'), function (s) {
+        AP.forEach.call(doc.getElementsByTagName('url'), function (s) {
           var loc = s.getElementsByTagName('loc')[0];
           if (loc && loc.textContent) urls.push({ url: loc.textContent.trim(), produto: produto });
         });
@@ -862,6 +877,7 @@
   var RE_LIXO_LINHA = /^(compartilh|tweet|pin it|whatsapp$|facebook$|instagram$|comprar$|adicionar|quantidade|qtd|esgotado|avise-me|indispon[ií]vel|ver mais$|saiba mais$|clique aqui$|leia mais$|cep\b|frete\b|\d+x de |parcel|r\$\s*[\d.,]+\s*$|em estoque$|sku:?$|c[oó]digo:?$|ref\.?:?$|categoria:?$|tags?:?$|-$|\|$)/i;
   var RE_CODIGO = /(?:^|[\s|(])(?:c[oó]d(?:igo)?\.?(?:\s+(?:do\s+)?(?:produto|item|fabricante|refer[eê]ncia|ref\.?))?|ref(?:er[eê]ncia)?\.?|sku|part\s*number|p\/n|modelo)\s*[:#º°.\-–]*\s*([A-Za-z0-9][A-Za-z0-9.\-\/]{0,24}[A-Za-z0-9])/i;
   var RE_PRECO = /R\$\s*\d/;
+  var RE_MENU_INSTITUCIONAL = /^(clientes?|nossos clientes|obras|portf[oó]lio|certifica[cç](ões|ão)|qualidade|localiza[cç][aã]o|nossa localiza[cç][aã]o|onde estamos|como chegar|depoimentos|parceiros|equipe|nossa equipe|hist[oó]ria|miss[aã]o.*|trabalhe conosco|carreiras|vagas|imprensa|not[ií]cias|blog|artigos|dicas|sustentabilidade|responsabilidade.*|privacidade|lgpd|ouvidoria|sac|atendimento|suporte|assist[eê]ncia t[eé]cnica|downloads?|cat[aá]logos?( em pdf)?|v[ií]deos?|fotos|galeria|eventos|feiras|trabalhos|cases)$/i;
   var RE_BLOCO_GENERICO = /^(benef[ií]cios|vantagens|aplica[cç](ão|ões)|caracter[ií]sticas|diferenciais|especifica[cç](ão|ões)( t[eé]cnicas)?|como funciona|por que (escolher|comprar).*|sobre.*|miss[aã]o|vis[aã]o|valores|nossa hist[oó]ria|hist[oó]ria|depoimentos|perguntas frequentes|fale com.*|entre em contato|atendimento|endere[cç]o|hor[aá]rio.*|redes sociais|siga.*|newsletter|receba.*|certifica[cç](ões|ão)|qualidade|sustentabilidade|nossos clientes|clientes|parceiros|downloads?|cat[aá]logos?|v[ií]deos?|galeria|not[ií]cias|blog|eventos|mais vendidos|destaques|lan[cç]amentos|ofertas|novidades|categorias|marcas|produtos relacionados|veja tamb[eé]m|compartilhe|links? [uú]teis|institucional|menu|navega[cç][aã]o|informa[cç](ões|ão).*|pol[ií]ticas?.*|ajuda|suporte|login|minha conta|carrinho|pagamento.*|formas de pagamento|entrega.*|frete.*|seguran[cç]a|empresa|quem somos|a empresa|nossa empresa|unidades|onde estamos|trabalhe conosco|solicite.*|or[cç]amento.*|\d+ anos.*)$/i;
 
   function chaveTexto(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
@@ -1151,12 +1167,18 @@
     // 4) site institucional (sem loja): cada página de linha/produto vira um produto com a descrição do site
     if (produtos.length < 5) {
       var menuProduto = {};
-      (R.menus || []).forEach(function (m) { if (RE_PRODUTO.test(m.url) || /produt|linha|solu|categor|catalog/i.test(m.texto)) menuProduto[chaveUrlSimples(m.url)] = m.texto; });
+      var menuLinha = {};
+      (R.menus || []).forEach(function (m) {
+        if (RE_PRODUTO.test(m.url) || /produt|linha|solu|categor|catalog/i.test(m.texto)) menuProduto[chaveUrlSimples(m.url)] = m.texto;
+        // site pequeno sem loja: item do menu que não é página institucional costuma ser uma linha de produto (ex.: "Mangueiras hidráulicas")
+        var tm = limpo(m.texto || '');
+        if (tm.length >= 4 && tm.length <= 60 && !RE_GENERICO.test(tm) && !RE_BLOCO_GENERICO.test(tm) && !RE_MENU_INSTITUCIONAL.test(tm) && !RE_CONTATO.test(m.url || '')) menuLinha[chaveUrlSimples(m.url)] = tm;
+      });
       paginas.forEach(function (p, idx) {
         var k = chaveUrlSimples(p.url);
         if (usadas[k] || idx === 0) return;
         var caminho = decodeURIComponentSeguro(k.replace(/^[^/]*/, ''));
-        var ehLinha = RE_PRODUTO.test(caminho) || menuProduto[k];
+        var ehLinha = RE_PRODUTO.test(caminho) || menuProduto[k] || (paginas.length <= 80 && menuLinha[k]);
         if (!ehLinha || RE_CONTATO.test(caminho) || RE_FORA.test(caminho)) return;
         var nome = nomeLimpo(p.h1 || (p.meta && p.meta['og:title']) || String(p.titulo || '').split(/\s[|\-–—]\s/)[0]);
         var nomeGenerico = !nome || nome.length < 3 || RE_GENERICO.test(nome);
@@ -1313,7 +1335,7 @@
       var r = null;
       for (var t = 0; t < 4; t++) {
         r = await pedir(api + '/api/coleta/enviar', { method: 'POST', json: true, tempo: 120000,
-          headers: { 'Content-Type': 'application/json', 'X-Coleta': cfg.token }, body: JSON.stringify(corpo) });
+          headers: { 'Content-Type': 'application/json', 'X-Coleta': cfg.token }, body: jsonSeguro(corpo) });
         if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429)) break;
         await dormir(5000 * (t + 1));
       }
@@ -1343,7 +1365,7 @@
   function baixar() {
     var res = X.resultado;
     if (!res) return 'ainda lendo';
-    var blob = new Blob([JSON.stringify(res)], { type: 'application/json' });
+    var blob = new Blob([jsonSeguro(res)], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = nomeArquivo();
@@ -1367,7 +1389,7 @@
     return abrirBanco().then(function (db) {
       return new Promise(function (ok) {
         var tx = db.transaction('dados', 'readwrite');
-        tx.objectStore('dados').put(JSON.stringify(res), 'resultado');
+        tx.objectStore('dados').put(jsonSeguro(res), 'resultado');
         tx.oncomplete = function () { ok(true); };
         tx.onerror = function () { ok(false); };
       });
@@ -1453,7 +1475,7 @@
       var ehSpa = vivoTexto > 400 && homeHtmlTexto < Math.min(300, vivoTexto * 0.15);
       if (ehSpa) R.plataforma.push('montado-por-javascript');
       // plataforma pelos arquivos que a página carrega (não pelo texto, que pode citar qualquer coisa)
-      var fontes = Array.prototype.map.call(document.querySelectorAll('script[src],link[href]'), function (el) { return el.getAttribute('src') || el.getAttribute('href') || ''; }).join(' ');
+      var fontes = AP.map.call(document.querySelectorAll('script[src],link[href]'), function (el) { return el.getAttribute('src') || el.getAttribute('href') || ''; }).join(' ');
       if (window.LOJA_ID || /awsli\.com\.br|lojaintegrada/i.test(fontes)) R.plataforma.push('loja-integrada');
       if ((window.LS && window.LS.store) || /nuvemshop|tiendanube|d26lpennugtm8s/i.test(fontes)) R.plataforma.push('nuvemshop');
       if (/tcdn\.com\.br|traycorp|tray\.com\.br/i.test(fontes)) R.plataforma.push('tray');
