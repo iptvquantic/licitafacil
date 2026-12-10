@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.3';
+  var VERSAO = '2.4';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -1288,8 +1288,31 @@
         (X.baixado ? 'baixado ' + X.baixado : (X.rodando ? 'rodando' : 'pronto'))].join(' · ');
   };
 
+  // ─── painel de andamento (quando aberto pelo botão "Ler site inteiro" do LicitaFácil) ───
+  function painel() {
+    if (!CFG.painel || !document.body) return;
+    var caixa = document.createElement('div');
+    caixa.setAttribute('role', 'status');
+    caixa.setAttribute('aria-live', 'polite');
+    caixa.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:340px;padding:14px 16px;border-radius:12px;' +
+      'background:#0f172a;color:#f8fafc;font:15px/1.45 system-ui,Segoe UI,Arial,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);border:2px solid #22d3ee';
+    document.body.appendChild(caixa);
+    function atualizar() {
+      var txt;
+      if (X.envio && X.envio.ok) txt = '<b>Pronto!</b> ' + X.envio.produtos.toLocaleString('pt-BR') + ' produtos de <b>' + (X.envio.nome || BASE) + '</b> foram para a sua conta no LicitaFácil. Pode fechar esta aba.';
+      else if (X.envio && X.envio.erro) txt = '<b>Não deu para enviar:</b> ' + X.envio.erro + (X.envio.code === 'TOKEN' ? ' Gere outro botão em Configurações.' : '');
+      else if (X.fase === 'enviando' || X.fase === 'organizando') txt = '<b>LicitaFácil:</b> organizando e enviando os produtos… ' + (X.enviadas ? '(' + X.enviadas + ' parte' + (X.enviadas > 1 ? 's' : '') + ')' : '');
+      else txt = '<b>LicitaFácil:</b> lendo o site inteiro… ' + X.lidas.toLocaleString('pt-BR') + ' páginas · ' + (X.produtosApi + X.paginasProduto).toLocaleString('pt-BR') +
+        ' produtos achados.<br><span style="color:#a5f3fc">Deixe esta aba aberta.</span>';
+      caixa.innerHTML = txt;
+      if (!(X.envio && (X.envio.ok || X.envio.erro))) dormir(1000).then(atualizar);
+    }
+    atualizar();
+  }
+
   // ─── execução ────────────────────────────────────────────────────────────
   (async function () {
+    painel();
     if (CFG.restaurar) {
       var antigo = await recuperar();
       if (antigo) {
