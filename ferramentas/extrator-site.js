@@ -10,7 +10,7 @@
   'use strict';
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: true, maxApi: 30000, spa: true }, window.__lfCfg || {});
-  var VERSAO = '1.2';
+  var VERSAO = '1.3';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -746,6 +746,34 @@
     return a.download + ' (' + Math.round(blob.size / 1024) + ' KB)';
   }
   X.baixar = baixar;
+  function abrirBanco() {
+    return new Promise(function (ok, erro) {
+      var r = indexedDB.open('lf-extrator', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('dados'); };
+      r.onsuccess = function () { ok(r.result); };
+      r.onerror = function () { erro(r.error); };
+    });
+  }
+  function guardar(res) {
+    return abrirBanco().then(function (db) {
+      return new Promise(function (ok) {
+        var tx = db.transaction('dados', 'readwrite');
+        tx.objectStore('dados').put(JSON.stringify(res), 'resultado');
+        tx.oncomplete = function () { ok(true); };
+        tx.onerror = function () { ok(false); };
+      });
+    }).catch(function () { return false; });
+  }
+  function recuperar() {
+    return abrirBanco().then(function (db) {
+      return new Promise(function (ok) {
+        var g = db.transaction('dados').objectStore('dados').get('resultado');
+        g.onsuccess = function () { ok(g.result ? JSON.parse(g.result) : null); };
+        g.onerror = function () { ok(null); };
+      });
+    }).catch(function () { return null; });
+  }
+  X.recuperar = function () { return recuperar().then(function (r) { if (r) { X.resultado = r; X.rodando = false; X.fase = 'recuperado'; return baixar(); } return 'nada guardado'; }); };
   X.estado = function () {
     return [BASE, X.fase, 'lidas ' + X.lidas, 'fila ' + X.naFila, 'api ' + X.produtosApi, 'produto(pág) ' + X.paginasProduto, 'falhas ' + X.falhas,
       Math.round(agora() / 1000) + 's', X.baixado ? 'baixado ' + X.baixado : (X.rodando ? 'rodando' : 'pronto')].join(' · ');
@@ -753,6 +781,11 @@
 
   // ─── execução ────────────────────────────────────────────────────────────
   (async function () {
+    if (CFG.restaurar) {
+      var antigo = await recuperar();
+      if (antigo) { X.resultado = antigo; X.rodando = false; X.fase = 'recuperado'; baixar(); return; }
+      X.fase = 'nada guardado: lendo de novo';
+    }
     try {
       // 1) a página que já está aberta (montada pelo navegador): menus, contatos, links
       R.empresa.titulo = document.title;
@@ -761,7 +794,9 @@
       var k0 = normalizar(location.href);
       if (k0) { vistas[chave(k0)] = 1; lidasPorChave[chave(k0)] = 1; }
       var raiz = normalizar('/', ORIGEM);
-      if (raiz) vistas[chave(raiz)] = 1;
+      (CFG.sementes || []).forEach(function (u) { enfileirar(u, location.href, 0, { semente: true }); });
+      if (raiz && location.pathname.replace(/\/+$/, '') !== '') enfileirar(raiz.href, location.href, 0, { semente: true });
+      else if (raiz) vistas[chave(raiz)] = 1;
       lerPagina(document, location.href, '', false);
       // a página inicial também como o servidor entrega (para saber se o site depende de JavaScript)
       var bruto = await pedir(ORIGEM + '/', { tempo: 30000 });
@@ -803,7 +838,10 @@
       var limite = temApi ? Math.min(CFG.maxPaginas, 400) : CFG.maxPaginas;
       if (ehSpa && CFG.spa) {
         await rastrear(Math.min(limite, 60));
-        if (X.paginasProduto < 3) await rastrearSpa(Math.min(limite, 160));
+        var lidasDireto = R.paginas.slice(1).filter(function (p) { return !p.spa; });
+        var media = lidasDireto.length ? lidasDireto.reduce(function (s2, p) { return s2 + p.texto.length; }, 0) / lidasDireto.length : 0;
+        if (X.paginasProduto >= 3 || media > 600) await rastrear(limite); // o HTML direto tem conteúdo: segue normal
+        else await rastrearSpa(Math.min(limite, 160));
       } else {
         await rastrear(limite);
       }
@@ -819,6 +857,7 @@
       X.fase = 'erro';
     }
     X.resultado = R;
+    X.guardado = await guardar(R);
     X.rodando = false;
     if (CFG.baixar) { try { baixar(); } catch (e) { log('baixar: ' + e.message); } }
   })();
