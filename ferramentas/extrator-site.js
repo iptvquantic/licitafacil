@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.1';
+  var VERSAO = '2.2';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -267,6 +267,29 @@
     });
     return saida;
   }
+  // Blocos de conteúdo (título h2–h5 + o texto que vem logo depois): sites que listam as linhas de produto em seções ou cartões
+  function blocosDe(el) {
+    var saida = [];
+    Array.prototype.forEach.call(el.querySelectorAll('h2,h3,h4,h5'), function (h) {
+      if (saida.length >= 80) return;
+      var titulo = curto(textoDe(h, 300), 150);
+      if (!titulo || titulo.length < 3) return;
+      var partes = [];
+      var total = 0;
+      for (var irm = h.nextElementSibling; irm && total < 800; irm = irm.nextElementSibling) {
+        if (/^H[1-5]$/.test(irm.tagName) || irm.querySelector('h1,h2,h3,h4,h5')) break;
+        var t = textoDe(irm, 900);
+        if (t) { partes.push(t); total += t.length; }
+      }
+      var pai = h.parentElement;
+      if (!partes.length && pai && pai !== el && pai.querySelectorAll('h2,h3,h4,h5').length === 1) {
+        var tp = textoDe(pai, 1200).replace(titulo, '').trim();
+        if (tp) partes.push(tp);
+      }
+      saida.push({ t: titulo, x: curto(partes.join('\n'), 900) });
+    });
+    return saida;
+  }
   function selecoes(el) {
     var saida = [];
     Array.prototype.forEach.call(el.querySelectorAll('select'), function (s) {
@@ -396,7 +419,7 @@
     var pag = {
       url: url, titulo: titulo, h1: h1 ? curto(textoDe(h1, 400), 300) : '', trilha: trilha(doc, nos),
       canonical: (doc.querySelector('link[rel="canonical"]') || {}).href || '', meta: me, texto: texto,
-      tabelas: tabelas(limpoEl), selecoes: produtoProvavel ? selecoes(corpo) : [],
+      tabelas: tabelas(limpoEl), selecoes: produtoProvavel ? selecoes(corpo) : [], blocos: produtoProvavel ? [] : blocosDe(limpoEl),
       ld: prodLd.slice(0, 20).map(function (n) { return enxugar(n); }), micro: micro.slice(0, 20), cards: cards,
       produto: produtoProvavel, spa: !!viaSpa
     };
@@ -754,6 +777,7 @@
   var RE_LIXO_LINHA = /^(compartilh|tweet|pin it|whatsapp$|facebook$|instagram$|comprar$|adicionar|quantidade|qtd|esgotado|avise-me|indispon[ií]vel|ver mais$|saiba mais$|clique aqui$|leia mais$|cep\b|frete\b|\d+x de |parcel|r\$\s*[\d.,]+\s*$|em estoque$|sku:?$|c[oó]digo:?$|ref\.?:?$|categoria:?$|tags?:?$|-$|\|$)/i;
   var RE_CODIGO = /(?:^|[\s|(])(?:c[oó]d(?:igo)?\.?(?:\s+(?:do\s+)?(?:produto|item|fabricante|refer[eê]ncia|ref\.?))?|ref(?:er[eê]ncia)?\.?|sku|part\s*number|p\/n|modelo)\s*[:#º°.\-–]*\s*([A-Za-z0-9][A-Za-z0-9.\-\/]{0,24}[A-Za-z0-9])/i;
   var RE_PRECO = /R\$\s*\d/;
+  var RE_BLOCO_GENERICO = /^(benef[ií]cios|vantagens|aplica[cç](ão|ões)|caracter[ií]sticas|diferenciais|especifica[cç](ão|ões)( t[eé]cnicas)?|como funciona|por que (escolher|comprar).*|sobre.*|miss[aã]o|vis[aã]o|valores|nossa hist[oó]ria|hist[oó]ria|depoimentos|perguntas frequentes|fale com.*|entre em contato|atendimento|endere[cç]o|hor[aá]rio.*|redes sociais|siga.*|newsletter|receba.*|certifica[cç](ões|ão)|qualidade|sustentabilidade|nossos clientes|clientes|parceiros|downloads?|cat[aá]logos?|v[ií]deos?|galeria|not[ií]cias|blog|eventos|mais vendidos|destaques|lan[cç]amentos|ofertas|novidades|categorias|marcas|produtos relacionados|veja tamb[eé]m|compartilhe|links? [uú]teis|institucional|menu|navega[cç][aã]o|informa[cç](ões|ão).*|pol[ií]ticas?.*|ajuda|suporte|login|minha conta|carrinho|pagamento.*|formas de pagamento|entrega.*|frete.*|seguran[cç]a|empresa|quem somos|a empresa|nossa empresa|unidades|onde estamos|trabalhe conosco|solicite.*|or[cç]amento.*|\d+ anos.*)$/i;
 
   function chaveTexto(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
   function chaveUrlSimples(u) { try { var x = new URL(u, ORIGEM); return x.hostname.replace(/^www\d?\./, '') + (x.pathname.replace(/\/+$/, '') || '/'); } catch (e) { return String(u || ''); } }
@@ -941,7 +965,7 @@
           Object.keys(proprios).forEach(function (k) { atribV[k] = proprios[k]; });
           var rot = Object.keys(proprios).map(function (k) { return proprios[k]; }).join(' / ') ||
             (v.nome || '').replace(w.nome, '').replace(/^\s*[-–—]\s*/, '').trim();
-          add(montarProduto(Object.assign({}, base, { nome: w.nome + (rot ? ' — ' + rot : ''), codigo: v.sku || base.codigo, atributos: atribV,
+          add(montarProduto(Object.assign({}, base, { nome: w.nome + (rot ? ' — ' + rot : ''), codigo: v.sku || '', atributos: atribV,
             preco: precosPublicos && v.preco ? precoTexto(v.preco.preco, v.preco.casas) || base.preco : base.preco }), extrasDaPagina(pg)));
           fontes.variacoes++;
         });
@@ -968,7 +992,7 @@
       var base = { nome: x.nome, marca: x.marca, codigo: x.ref, categoria: String(cat).split('/').filter(Boolean).join(' > '), descricao: x.descricao, atributos: x.specs || {}, url: x.url };
       var itens = x.itens || [];
       if (itens.length > 1) {
-        itens.forEach(function (i) { add(montarProduto(Object.assign({}, base, { nome: i.nome && chaveTexto(i.nome).indexOf(chaveTexto(x.nome)) >= 0 ? i.nome : x.nome + ' — ' + (i.nome || ''), codigo: i.ref || base.codigo, ean: i.ean, preco: precoTexto(i.preco) }), extrasDaPagina(pg))); fontes.variacoes++; });
+        itens.forEach(function (i) { add(montarProduto(Object.assign({}, base, { nome: i.nome && chaveTexto(i.nome).indexOf(chaveTexto(x.nome)) >= 0 ? i.nome : x.nome + ' — ' + (i.nome || ''), codigo: i.ref || '', ean: i.ean, preco: precoTexto(i.preco) }), extrasDaPagina(pg))); fontes.variacoes++; });
       } else {
         var i0 = itens[0] || {};
         add(montarProduto(Object.assign({}, base, { codigo: i0.ref || base.codigo, ean: i0.ean, preco: precoTexto(i0.preco) }), extrasDaPagina(pg)));
@@ -989,7 +1013,7 @@
         Object.keys(it.acf || {}).forEach(function (k) { var v = it.acf[k]; if (typeof v === 'string' || typeof v === 'number') { var t = limpo(htmlParaTexto(String(v))); if (t && t.length <= 400 && !/^https?:/.test(t)) acf[k.replace(/[_-]+/g, ' ')] = t; } });
         var base = { nome: nomeLimpo(it.nome), codigo: codigoDe(lin), categoria: termos.filter(function (t, i, a) { return a.indexOf(t) === i; }).slice(0, 3).join(' | ') || g.nome,
           descricao: descricaoDe(lin) || limpo(it.resumo || ''), atributos: Object.assign({}, acf, tab.atributos), url: it.url };
-        if (tab.variantes.length >= 2) tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: base.nome + ' — ' + v.rotulo }), v.atributos)); fontes.variacoes++; });
+        if (tab.variantes.length >= 2) tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: base.nome + ' — ' + v.rotulo, codigo: '' }), v.atributos)); fontes.variacoes++; });
         else add(montarProduto(base));
         fontes.wordpress++;
       });
@@ -1027,12 +1051,12 @@
       if (variantesLd.length > 1) {
         variantesLd.slice(0, 200).forEach(function (v) {
           var o = Array.isArray(v.offers) ? v.offers[0] : v.offers;
-          add(montarProduto(Object.assign({}, base, { nome: nomeLimpo(textoLd(v.name)) || nome, codigo: textoLd(v.sku || v.mpn) || base.codigo, ean: textoLd(v.gtin13 || v.gtin) || '',
+          add(montarProduto(Object.assign({}, base, { nome: nomeLimpo(textoLd(v.name)) || nome, codigo: textoLd(v.sku || v.mpn) || '', ean: textoLd(v.gtin13 || v.gtin) || '',
             preco: precosPublicos && o ? precoTexto(o.price) : base.preco })));
           fontes.variacoes++;
         });
       } else if (tab.variantes.length >= 2) {
-        tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: nome + ' — ' + v.rotulo }), v.atributos)); fontes.variacoes++; });
+        tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: nome + ' — ' + v.rotulo, codigo: '' }), v.atributos)); fontes.variacoes++; });
       } else {
         add(montarProduto(base));
       }
@@ -1057,19 +1081,49 @@
         if (desc.length < 30 && !Object.keys(tab.atributos).length && !tab.variantes.length) return; // página vazia ou só lista
         usadas[k] = 1;
         var base = { nome: nome, codigo: codigoDe(lin), categoria: categoriaDaTrilha(p.trilha, nome) || menuProduto[k] || '', descricao: desc, atributos: tab.atributos, url: p.url };
-        if (tab.variantes.length >= 2) tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: nome + ' — ' + v.rotulo }), v.atributos)); fontes.variacoes++; });
-        else add(montarProduto(base));
+        // página que lista várias linhas em seções/cartões (título + texto): uma por produto
+        var blocos = (p.blocos || []).filter(function (b) {
+          return b.t && b.t.length <= 120 && !RE_GENERICO.test(b.t) && !RE_BLOCO_GENERICO.test(b.t) && !/[?:]$/.test(b.t) && !comuns[b.t.toLowerCase()];
+        });
+        if (blocos.length >= 3) {
+          blocos.forEach(function (b) {
+            add(montarProduto({ nome: nomeLimpo(b.t), codigo: codigoDe(String(b.x || '').split('\n')), categoria: nome, descricao: descricaoDe(String(b.x || '').split('\n')), url: p.url }));
+            fontes.blocos = (fontes.blocos || 0) + 1;
+          });
+        } else if (tab.variantes.length >= 2) {
+          tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: nome + ' — ' + v.rotulo, codigo: '' }), v.atributos)); fontes.variacoes++; });
+        } else {
+          add(montarProduto(base));
+        }
         fontes.paginas_linha++;
       });
+      // cartões de produto nas listagens que não viraram página lida
+      if (produtos.length < 5) {
+        paginas.forEach(function (p) {
+          var caminho = decodeURIComponentSeguro(chaveUrlSimples(p.url).replace(/^[^/]*/, ''));
+          if (!RE_PRODUTO.test(caminho) || (p.cards || []).length < 3) return;
+          var cat = nomeLimpo(p.h1 || String(p.titulo || '').split(/\s[|\-–—]\s/)[0]);
+          p.cards.forEach(function (c) {
+            var kc = chaveUrlSimples(c.url);
+            if (usadas[kc] || RE_GENERICO.test(c.texto) || RE_BLOCO_GENERICO.test(c.texto) || c.texto.length > 120) return;
+            usadas[kc] = 1;
+            add(montarProduto({ nome: nomeLimpo(c.texto), categoria: RE_GENERICO.test(cat) ? '' : cat, url: c.url }));
+            fontes.cartoes = (fontes.cartoes || 0) + 1;
+          });
+        });
+      }
     }
 
     // 5) sem repetidos (mesmo nome e código)
     var vistos = {};
+    var codigos = {};
     var unicos = [];
     produtos.forEach(function (p) {
       var k = chaveTexto(p.nome) + '|' + chaveTexto(p.codigo);
-      if (vistos[k]) return;
+      var kc = chaveTexto(p.codigo).replace(/ /g, '');
+      if (vistos[k] || (kc.length >= 3 && codigos[kc])) return;
       vistos[k] = 1;
+      if (kc.length >= 3) codigos[kc] = 1;
       unicos.push(p);
     });
     return { produtos: unicos.slice(0, 30000), fontes: fontes, precosPublicos: precosPublicos };
