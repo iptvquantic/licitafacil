@@ -911,10 +911,19 @@
       var base = { nome: w.nome, codigo: w.sku, categoria: (w.categorias || []).join(' | '), descricao: w.resumo && w.resumo.length > 40 ? w.resumo : (w.descricao || w.resumo || (pg ? descricaoDe(textoUtil(pg, comuns, w.nome)) : '')),
         preco: precosPublicos && w.preco ? precoTexto(w.preco.preco, w.preco.casas) : '', atributos: atrib, url: w.url };
       var vs = filhos[w.id] || [];
+      var eixos = {};
+      (w.variacoes || []).forEach(function (v) { eixos[v.id] = v.atributos || []; });
       if (vs.length) {
         vs.forEach(function (v) {
-          var rot = (v.nome || '').replace(w.nome, '').replace(/^\s*[-–—]\s*/, '').trim();
-          add(montarProduto(Object.assign({}, base, { nome: w.nome + (rot ? ' — ' + rot : ''), codigo: v.sku || base.codigo,
+          // cada variação leva só o próprio valor (Tamanho: P), não a lista inteira do produto (Tamanho: P, M, G)
+          var proprios = {};
+          (eixos[v.id] || []).forEach(function (txt) { var i = txt.indexOf(':'); if (i > 0 && txt.slice(i + 1).trim()) proprios[txt.slice(0, i).trim()] = txt.slice(i + 1).trim(); });
+          var atribV = {};
+          Object.keys(atrib).forEach(function (k) { if (!Object.keys(proprios).some(function (q) { return chaveTexto(q) === chaveTexto(k); })) atribV[k] = atrib[k]; });
+          Object.keys(proprios).forEach(function (k) { atribV[k] = proprios[k]; });
+          var rot = Object.keys(proprios).map(function (k) { return proprios[k]; }).join(' / ') ||
+            (v.nome || '').replace(w.nome, '').replace(/^\s*[-–—]\s*/, '').trim();
+          add(montarProduto(Object.assign({}, base, { nome: w.nome + (rot ? ' — ' + rot : ''), codigo: v.sku || base.codigo, atributos: atribV,
             preco: precosPublicos && v.preco ? precoTexto(v.preco.preco, v.preco.casas) || base.preco : base.preco }), extrasDaPagina(pg)));
           fontes.variacoes++;
         });
