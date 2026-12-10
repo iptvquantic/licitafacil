@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.2';
+  var VERSAO = '2.3';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -1134,10 +1134,14 @@
     var org = (e.orgs || []).filter(function (o) { return o && (o.name || o.legalName); })[0] || {};
     var textos = [e.rodape || ''].concat((e.textos || []).map(function (t) { return t.texto; })).join('\n');
     var f = {};
-    var titulo = String(e.titulo || '').split(/\s+[|\-–—:•·]\s+/).map(limpo).filter(function (t) { return t.length >= 2 && t.length <= 80 && !RE_GENERICO.test(t); });
+    // nome curto da empresa (nunca uma frase do título): nome do site > parte do título com o domínio > dados estruturados > domínio
+    var curtoNome = function (t) { t = limpo(t); return t && t.length >= 2 && t.length <= 45 && !RE_GENERICO.test(t) && !/\s(é|e|de|da|do|com|para|em|há|desde)\s.*\s(é|de|da|do|com|para|em)\s/i.test(t) && !/[.!?]$/.test(t) ? t : ''; };
+    var titulo = String(e.titulo || '').split(/\s+[|\-–—:•·]\s+|\s*[|–—]\s*/).map(limpo).filter(function (t) { return t.length >= 2 && t.length <= 80 && !RE_GENERICO.test(t); });
     var raiz = BASE.split('.')[0].replace(/[^a-z0-9]/g, '').slice(0, 5);
-    var doTitulo = titulo.filter(function (t) { return chaveTexto(t).replace(/ /g, '').indexOf(raiz) >= 0; })[0] || '';
-    f.nome = limpo(doTitulo || (e.meta && e.meta['og:site_name']) || textoLd(org.name) || textoLd(org.legalName) || titulo[0] || BASE.split('.')[0]);
+    var doTitulo = titulo.filter(function (t) { return curtoNome(t) && chaveTexto(t).replace(/ /g, '').indexOf(raiz) >= 0; })[0] || '';
+    var site = curtoNome(e.meta && e.meta['og:site_name']);
+    var doDominio = BASE.split('.')[0].replace(/^(www|loja|b2b)$/, '').replace(/[-_]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+    f.nome = site || doTitulo || curtoNome(textoLd(org.name)) || curtoNome(textoLd(org.legalName)) || curtoNome(titulo[0]) || doDominio;
     if (f.nome.length > 80) f.nome = f.nome.slice(0, 80);
     var cnpj = textoLd(org.taxID || org.vatID);
     if (!cnpjOk(cnpj)) {
@@ -1159,7 +1163,9 @@
     if (!end) { var mc = /[^\n]{0,140}\b\d{5}-?\d{3}\b[^\n]{0,40}/.exec(textos); end = mc ? limpo(mc[0]) : ''; }
     if (end) f.endereco = String(end).slice(0, 300);
     var desc = (e.meta && (e.meta['og:description'] || e.meta.description)) || textoLd(org.description);
-    if (desc && !/desenvolvid[oa] por|todos os direitos|powered by|copyright|©|plataforma|loja virtual criada|site criado/i.test(desc) && desc.length >= 20) f.especialidade = limpo(desc).slice(0, 300);
+    // descrição do site: fora textos de rodapé e propaganda injetada (site invadido costuma ter texto de cassino/apostas)
+    if (desc && !/desenvolvid[oa] por|todos os direitos|powered by|copyright|©|plataforma|loja virtual criada|site criado/i.test(desc) &&
+      !/gir[iı]ş|bahis|casino|cassino|apostas?|\bbet\b|slot|escort|viagra|porn|loan|crypto|hakk[iı]nda|ü|ş|ğ|ı/i.test(desc) && desc.length >= 20) f.especialidade = limpo(desc).slice(0, 300);
     f.site = ORIGEM;
     Object.keys(f).forEach(function (k) { if (!f[k]) delete f[k]; });
     return f;
@@ -1200,6 +1206,8 @@
         corpo.fornecedor = forn;
         corpo.relatorio = relatorio;
         if (Array.isArray(cfg.etiquetas)) corpo.etiquetas = cfg.etiquetas;
+        // releitura: corrige nome e descrição (o servidor só aplica em fornecedor criado pela leitura completa)
+        if (cfg.corrigir) corpo.corrigir = { nome: forn.nome, especialidade: forn.especialidade || '' };
       }
       var r = null;
       for (var t = 0; t < 4; t++) {
@@ -1213,7 +1221,8 @@
         X.fase = 'erro no envio';
         return X.envio;
       }
-      if (n === 0) { catalogoId = r.json.catalogo_id; resumo = r.json; }
+      if (n === 0) resumo = r.json;
+      if (!catalogoId && r.json.catalogo_id) catalogoId = r.json.catalogo_id; // 1ª parte toda repetida: o catálogo nasce numa parte seguinte
       X.enviadas = n + 1;
     }
     X.envio = { ok: true, fornecedor_id: resumo.fornecedor_id, fornecedor_criado: resumo.fornecedor_criado, catalogo_id: catalogoId,
