@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.4';
+  var VERSAO = '2.6';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -403,7 +403,8 @@
     var titulo = curto(doc.title || '', 300);
     var h1 = doc.querySelector('h1');
     var produtoProvavel = prodLd.length > 0 || micro.length > 0 || /product/i.test(me['og:type'] || '') ||
-      !!doc.querySelector('.product_meta,.single-product,[class*="product-detail"],[class*="produto-detalhe"],[id*="product-detail"],[class*="detalhe-produto"],[class*="ficha-tecnica"],[itemprop="sku"],form.cart,[data-product-id],#produto,.produto-detalhe,.pagina-produto');
+      !!doc.querySelector('.product_meta,.single-product,[class*="product-detail"],[class*="produto-detalhe"],[id*="product-detail"],[class*="detalhe-produto"],[class*="ficha-tecnica"],[itemprop="sku"],form.cart,[data-product-id],#produto,.produto-detalhe,.pagina-produto,' +
+      '[class*="product-page"],[class*="page-product"],[class*="product-single"],[class*="produto-single"],[class*="produto-interna"],.product-info-main,[class*="catalog-product-view"],[class*="primary-img-product"]');
     var muitas = R.paginas.length > 2000;
     var texto = textoDe(limpoEl, produtoProvavel ? (muitas ? 4000 : 12000) : (muitas ? 1500 : 5000));
     var links = linksDe(doc, url);
@@ -681,7 +682,7 @@
     return new Promise(function (fim) {
       function tocar() {
         // loja virtual grande (a maioria das páginas é de produto): segue até ler tudo
-        if (X.lidas >= limite && limite < CFG.maxPaginasLoja && X.paginasProduto >= X.lidas * 0.5 && X.naFila > 0) {
+        if ((X.lidas >= limite || tempoAcabou()) && limite < CFG.maxPaginasLoja && X.lidas >= 50 && X.paginasProduto >= X.lidas * 0.5 && X.naFila > 0) {
           limite = CFG.maxPaginasLoja;
           CFG.tempoMaxMs = Math.max(CFG.tempoMaxMs, CFG.tempoMaxLojaMs);
           X.lojaGrande = true;
@@ -1297,10 +1298,11 @@
     caixa.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:340px;padding:14px 16px;border-radius:12px;' +
       'background:#0f172a;color:#f8fafc;font:15px/1.45 system-ui,Segoe UI,Arial,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);border:2px solid #22d3ee';
     document.body.appendChild(caixa);
+    function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
     function atualizar() {
       var txt;
-      if (X.envio && X.envio.ok) txt = '<b>Pronto!</b> ' + X.envio.produtos.toLocaleString('pt-BR') + ' produtos de <b>' + (X.envio.nome || BASE) + '</b> foram para a sua conta no LicitaFácil. Pode fechar esta aba.';
-      else if (X.envio && X.envio.erro) txt = '<b>Não deu para enviar:</b> ' + X.envio.erro + (X.envio.code === 'TOKEN' ? ' Gere outro botão em Configurações.' : '');
+      if (X.envio && X.envio.ok) txt = '<b>Pronto!</b> ' + X.envio.produtos.toLocaleString('pt-BR') + ' produtos de <b>' + esc(X.envio.nome || BASE) + '</b> foram para a sua conta no LicitaFácil. Pode fechar esta aba.';
+      else if (X.envio && X.envio.erro) txt = '<b>Não deu para enviar:</b> ' + esc(X.envio.erro) + (X.envio.code === 'TOKEN' ? ' Gere outro botão em Configurações.' : '');
       else if (X.fase === 'enviando' || X.fase === 'organizando') txt = '<b>LicitaFácil:</b> organizando e enviando os produtos… ' + (X.enviadas ? '(' + X.enviadas + ' parte' + (X.enviadas > 1 ? 's' : '') + ')' : '');
       else txt = '<b>LicitaFácil:</b> lendo o site inteiro… ' + X.lidas.toLocaleString('pt-BR') + ' páginas · ' + (X.produtosApi + X.paginasProduto).toLocaleString('pt-BR') +
         ' produtos achados.<br><span style="color:#a5f3fc">Deixe esta aba aberta.</span>';
