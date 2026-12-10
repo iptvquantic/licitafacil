@@ -9,8 +9,9 @@
 (function () {
   'use strict';
   if (window.__lf && window.__lf.rodando) return;
-  var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: true, maxApi: 30000, spa: true }, window.__lfCfg || {});
-  var VERSAO = '1.4';
+  var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: true, maxApi: 30000, spa: true,
+    maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
+  var VERSAO = '1.5';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -380,13 +381,14 @@
     var h1 = doc.querySelector('h1');
     var produtoProvavel = prodLd.length > 0 || micro.length > 0 || /product/i.test(me['og:type'] || '') ||
       !!doc.querySelector('.product_meta,.single-product,[class*="product-detail"],[class*="produto-detalhe"],[id*="product-detail"],[class*="detalhe-produto"],[class*="ficha-tecnica"],[itemprop="sku"],form.cart,[data-product-id],#produto,.produto-detalhe,.pagina-produto');
-    var texto = textoDe(limpoEl, produtoProvavel ? 12000 : 5000);
+    var muitas = R.paginas.length > 2000;
+    var texto = textoDe(limpoEl, produtoProvavel ? (muitas ? 4000 : 12000) : (muitas ? 1500 : 5000));
     var links = linksDe(doc, url);
     var cards = [];
     var raizCards = corpo;
     var chavesCards = {};
     linksDe(doc, url, raizCards).forEach(function (l) {
-      if (cards.length < 500 && l.card && !l.deMenu && !l.moldura && mesmoSite(l.u.hostname) && l.texto && l.texto.length >= 3 && !RE_FORA.test(l.u.pathname)) {
+      if (cards.length < (produtoProvavel ? 40 : 500) && l.card && !l.deMenu && !l.moldura && mesmoSite(l.u.hostname) && l.texto && l.texto.length >= 3 && !RE_FORA.test(l.u.pathname)) {
         cards.push({ texto: l.texto, url: l.u.href.split('#')[0] });
         chavesCards[l.u.href] = 1;
       }
@@ -653,6 +655,12 @@
     var ativos = 0;
     return new Promise(function (fim) {
       function tocar() {
+        // loja virtual grande (a maioria das páginas é de produto): segue até ler tudo
+        if (X.lidas >= limite && limite < CFG.maxPaginasLoja && X.paginasProduto >= X.lidas * 0.5 && X.naFila > 0) {
+          limite = CFG.maxPaginasLoja;
+          CFG.tempoMaxMs = Math.max(CFG.tempoMaxMs, CFG.tempoMaxLojaMs);
+          X.lojaGrande = true;
+        }
         if ((tempoAcabou() || X.lidas >= limite) && ativos === 0) return fim();
         while (ativos < CFG.paralelo && !tempoAcabou() && X.lidas + ativos < limite) {
           var item = proximo();
