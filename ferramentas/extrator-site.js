@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.5';
+  var VERSAO = '2.6';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -403,7 +403,8 @@
     var titulo = curto(doc.title || '', 300);
     var h1 = doc.querySelector('h1');
     var produtoProvavel = prodLd.length > 0 || micro.length > 0 || /product/i.test(me['og:type'] || '') ||
-      !!doc.querySelector('.product_meta,.single-product,[class*="product-detail"],[class*="produto-detalhe"],[id*="product-detail"],[class*="detalhe-produto"],[class*="ficha-tecnica"],[itemprop="sku"],form.cart,[data-product-id],#produto,.produto-detalhe,.pagina-produto');
+      !!doc.querySelector('.product_meta,.single-product,[class*="product-detail"],[class*="produto-detalhe"],[id*="product-detail"],[class*="detalhe-produto"],[class*="ficha-tecnica"],[itemprop="sku"],form.cart,[data-product-id],#produto,.produto-detalhe,.pagina-produto,' +
+      '[class*="product-page"],[class*="page-product"],[class*="product-single"],[class*="produto-single"],[class*="produto-interna"],.product-info-main,[class*="catalog-product-view"],[class*="primary-img-product"]');
     var muitas = R.paginas.length > 2000;
     var texto = textoDe(limpoEl, produtoProvavel ? (muitas ? 4000 : 12000) : (muitas ? 1500 : 5000));
     var links = linksDe(doc, url);
