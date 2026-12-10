@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.6';
+  var VERSAO = '2.7';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -290,6 +290,73 @@
     });
     return saida;
   }
+  // ─── site de uma página só: a seção do menu "Produtos" (âncora #produtos) vira a lista de produtos ───
+  var RE_SECAO_PRODUTO = /produt|linha|cat[aá]logo|portf[oó]lio|equipamento|modelo/i;
+  function secoesProduto(doc) {
+    var saida = [];
+    try {
+      var alvos = [];
+      var vistosId = {};
+      var aqui = location.pathname.replace(/\/+$/, '');
+      Array.prototype.forEach.call(doc.querySelectorAll('a[href*="#"]'), function (a) {
+        var href = a.getAttribute('href') || '';
+        var i = href.indexOf('#');
+        var antes = href.slice(0, i).replace(/^https?:\/\/[^/]+/i, '');
+        // só âncoras desta mesma página (#produtos, /#produtos, index.html#produtos)
+        if (antes && antes !== '/' && antes.replace(/\/+$/, '') !== aqui && !/^(\/?index\.(html?|php)|\.\/?)$/i.test(antes)) return;
+        var id = decodeURIComponentSeguro(href.slice(i + 1));
+        if (!id || vistosId[id]) return;
+        var el = doc.getElementById(id);
+        if (!el) return;
+        vistosId[id] = 1;
+        alvos.push({ id: id, el: el, rotulo: limpo(a.textContent || '') });
+      });
+      if (alvos.length < 2) return saida;
+      alvos.sort(function (a, b) { return a.el === b.el ? 0 : (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1); });
+      var todos = Array.prototype.slice.call(doc.querySelectorAll('h1,h2,h3,h4,h5,h6'));
+      alvos.forEach(function (al, n) {
+        if (!RE_SECAO_PRODUTO.test(al.rotulo + ' ' + al.id) || saida.length >= 300) return;
+        var fim = alvos[n + 1] ? alvos[n + 1].el : null;
+        var cand = todos.filter(function (h) {
+          var depois = al.el === h || (al.el.compareDocumentPosition(h) & 4);
+          var antesDoFim = !fim || ((h.compareDocumentPosition(fim) & 4) && !fim.contains(h));
+          return depois && antesDoFim;
+        }).map(function (h) { return { h: h, n: +h.tagName.charAt(1), t: curto(textoDe(h, 300), 150) }; })
+          .filter(function (c) { return c.t && c.t.length >= 2 && c.t.length <= 70; });
+        // o nível de título que mais se repete são os produtos; um nível acima, o nome da seção
+        var cont = {};
+        cand.forEach(function (c) { cont[c.n] = (cont[c.n] || 0) + 1; });
+        var nivel = 0;
+        var maior = 0;
+        Object.keys(cont).forEach(function (k) { if (cont[k] > maior || (cont[k] === maior && +k < nivel)) { maior = cont[k]; nivel = +k; } });
+        if (maior < 3) return;
+        var titulo = '';
+        cand.some(function (c) { if (c.n < nivel && !RE_GENERICO.test(c.t)) { titulo = c.t; return true; } return false; });
+        var vistos = {};
+        cand.forEach(function (c) {
+          if (c.n !== nivel || RE_GENERICO.test(c.t) || RE_BLOCO_GENERICO.test(c.t) || /[?:]$/.test(c.t)) return;
+          var k = c.t.toLowerCase();
+          if (vistos[k]) return; // carrossel repete os mesmos cartões
+          vistos[k] = 1;
+          var partes = [];
+          var total = 0;
+          for (var irm = c.h.nextElementSibling; irm && total < 600; irm = irm.nextElementSibling) {
+            if (/^H[1-6]$/.test(irm.tagName) && +irm.tagName.charAt(1) <= nivel) break;
+            if (irm.querySelector && irm.querySelector('h1,h2,h3,h4,h5,h6'.split(',').slice(0, nivel).join(','))) break;
+            var t = textoDe(irm, 700);
+            if (t) { partes.push(t); total += t.length; }
+          }
+          var pai = c.h.parentElement;
+          if (!partes.length && pai && pai.querySelectorAll('h' + nivel).length === 1) {
+            var tp = textoDe(pai, 900).replace(c.t, '').trim();
+            if (tp) partes.push(tp);
+          }
+          saida.push({ secao: titulo || al.rotulo, nome: c.t, desc: curto(partes.join('\n'), 600) });
+        });
+      });
+    } catch (e) { log('seções: ' + e.message); }
+    return saida;
+  }
   function selecoes(el) {
     var saida = [];
     Array.prototype.forEach.call(el.querySelectorAll('select'), function (s) {
@@ -319,7 +386,7 @@
   var R = {
     formato: 'licitafacil-extracao', versao: VERSAO, dominio: BASE, origem: ORIGEM, url_inicial: location.href, data: new Date().toISOString(),
     plataforma: [], estatisticas: {}, empresa: { orgs: [], tel: [], email: [], whatsapp: [], textos: [], meta: {}, titulo: '' },
-    menus: [], api: { woo: null, woo_categorias: null, wp: [], shopify: null, vtex: null, magento: null }, paginas: [], pdfs: [], sitemaps: [], erros: X.erros
+    menus: [], api: { woo: null, woo_categorias: null, wp: [], shopify: null, vtex: null, magento: null }, paginas: [], pdfs: [], sitemaps: [], secoes: [], erros: X.erros
   };
   var vistas = {};
   var filas = [[], [], []]; // 0 = alta (produtos/menus), 1 = média, 2 = baixa
@@ -1098,6 +1165,15 @@
         }
         fontes.paginas_linha++;
       });
+      // site de uma página só: os itens da seção "Produtos" da página inicial
+      if (produtos.length < 5 && (R.secoes || []).length >= 3) {
+        R.secoes.forEach(function (it) {
+          var nomeIt = nomeLimpo(it.nome);
+          if (!nomeIt || nomeIt.length < 2) return;
+          add(montarProduto({ nome: nomeIt, codigo: codigoDe(String(it.desc || '').split('\n')), categoria: nomeLimpo(it.secao || ''), descricao: descricaoDe(String(it.desc || '').split('\n')), url: ORIGEM + '/' }));
+          fontes.secoes = (fontes.secoes || 0) + 1;
+        });
+      }
       // cartões de produto nas listagens que não viraram página lida
       if (produtos.length < 5) {
         paginas.forEach(function (p) {
@@ -1339,6 +1415,7 @@
       if (raiz && location.pathname.replace(/\/+$/, '') !== '') enfileirar(raiz.href, location.href, 0, { semente: true });
       else if (raiz) vistas[chave(raiz)] = 1;
       lerPagina(document, location.href, '', false);
+      R.secoes = secoesProduto(document);
       // a página inicial também como o servidor entrega (para saber se o site depende de JavaScript)
       var bruto = await pedir(ORIGEM + '/', { tempo: 30000 });
       if (bruto.ok && bruto.texto) {
