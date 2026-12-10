@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.10';
+  var VERSAO = '2.11';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -784,7 +784,7 @@
     });
   }
   function lerUma(item) {
-    return pedir(item.url, { tempo: 30000 }).then(function (r) {
+    return (CFG.pausaMs ? dormir(CFG.pausaMs) : Promise.resolve()).then(function () { return pedir(item.url, { tempo: 30000 }); }).then(function (r) {
       // site pediu calma (429/503): diminui o ritmo, espera e tenta a mesma página de novo
       if ((r.status === 429 || r.status === 503) && (item.tentativas || 0) < 4) {
         X.limitado = (X.limitado || 0) + 1;
@@ -1285,6 +1285,12 @@
     var relatorio = relatorioDe(R, org);
     X.organizado = { produtos: org.produtos.length, fontes: org.fontes, fornecedor: forn.nome };
     var api = String(cfg.api || 'https://licitafacil-one.vercel.app').replace(/\/$/, '');
+    // releitura vazia (site bloqueado, fora do ar ou "atividade suspeita"): não troca nada na conta
+    if (!org.produtos.length && cfg.substituir) {
+      X.envio = { erro: 'a leitura não achou produtos (site bloqueado ou fora do ar?); nada foi trocado na sua conta.', code: 'VAZIA', parte: 0, total: 0 };
+      X.fase = 'nada enviado';
+      return X.envio;
+    }
     var tam = cfg.porParte || 1200;
     var partes = [];
     for (var i = 0; i < org.produtos.length; i += tam) partes.push(org.produtos.slice(i, i + tam));
