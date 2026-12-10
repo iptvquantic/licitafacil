@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.7';
+  var VERSAO = '2.8';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -329,7 +329,7 @@
         var nivel = 0;
         var maior = 0;
         Object.keys(cont).forEach(function (k) { if (cont[k] > maior || (cont[k] === maior && +k < nivel)) { maior = cont[k]; nivel = +k; } });
-        if (maior < 3) return;
+        if (maior < 2) return;
         var titulo = '';
         cand.some(function (c) { if (c.n < nivel && !RE_GENERICO.test(c.t)) { titulo = c.t; return true; } return false; });
         var vistos = {};
@@ -1142,20 +1142,21 @@
         var ehLinha = RE_PRODUTO.test(caminho) || menuProduto[k];
         if (!ehLinha || RE_CONTATO.test(caminho) || RE_FORA.test(caminho)) return;
         var nome = nomeLimpo(p.h1 || (p.meta && p.meta['og:title']) || String(p.titulo || '').split(/\s[|\-–—]\s/)[0]);
-        if (!nome || nome.length < 3 || RE_GENERICO.test(nome)) return;
-        var lin = textoUtil(p, comuns, nome);
-        var desc = descricaoDe(lin);
-        var tab = lerTabelas(p);
-        if (desc.length < 30 && !Object.keys(tab.atributos).length && !tab.variantes.length) return; // página vazia ou só lista
-        usadas[k] = 1;
-        var base = { nome: nome, codigo: codigoDe(lin), categoria: categoriaDaTrilha(p.trilha, nome) || menuProduto[k] || '', descricao: desc, atributos: tab.atributos, url: p.url };
-        // página que lista várias linhas em seções/cartões (título + texto): uma por produto
+        var nomeGenerico = !nome || nome.length < 3 || RE_GENERICO.test(nome);
+        // página que lista várias linhas em seções/cartões (título + texto, ou só o título): uma por produto
         var blocos = (p.blocos || []).filter(function (b) {
           return b.t && b.t.length <= 120 && !RE_GENERICO.test(b.t) && !RE_BLOCO_GENERICO.test(b.t) && !/[?:]$/.test(b.t) && !comuns[b.t.toLowerCase()];
         });
+        if (nomeGenerico && blocos.length < 3) return; // "Produtos", "Nossas linhas"… só valem pela lista de linhas
+        var lin = textoUtil(p, comuns, nome);
+        var desc = descricaoDe(lin);
+        var tab = lerTabelas(p);
+        if (desc.length < 30 && !Object.keys(tab.atributos).length && !tab.variantes.length && blocos.length < 3) return; // página vazia ou só lista
+        usadas[k] = 1;
+        var base = { nome: nome, codigo: codigoDe(lin), categoria: categoriaDaTrilha(p.trilha, nome) || menuProduto[k] || '', descricao: desc, atributos: tab.atributos, url: p.url };
         if (blocos.length >= 3) {
           blocos.forEach(function (b) {
-            add(montarProduto({ nome: nomeLimpo(b.t), codigo: codigoDe(String(b.x || '').split('\n')), categoria: nome, descricao: descricaoDe(String(b.x || '').split('\n')), url: p.url }));
+            add(montarProduto({ nome: nomeLimpo(b.t), codigo: codigoDe(String(b.x || '').split('\n')), categoria: nomeGenerico ? '' : nome, descricao: descricaoDe(String(b.x || '').split('\n')), url: p.url }));
             fontes.blocos = (fontes.blocos || 0) + 1;
           });
         } else if (tab.variantes.length >= 2) {
@@ -1166,7 +1167,7 @@
         fontes.paginas_linha++;
       });
       // site de uma página só: os itens da seção "Produtos" da página inicial
-      if (produtos.length < 5 && (R.secoes || []).length >= 3) {
+      if (produtos.length < 5 && (R.secoes || []).length >= 2) {
         R.secoes.forEach(function (it) {
           var nomeIt = nomeLimpo(it.nome);
           if (!nomeIt || nomeIt.length < 2) return;
