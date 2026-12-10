@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.9';
+  var VERSAO = '2.10';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -461,7 +461,12 @@
   function paginaDeProdutoPeloEndereco(doc, url, titulo, me) {
     try {
       if (/article|blog/i.test(me['og:type'] || '') || doc.querySelector('article time[datetime],.post-meta,.entry-meta,.blog-post,[class*="post-date"]')) return false;
-      var seg = chaveTexto(decodeURIComponentSeguro(new URL(url).pathname.replace(/\/+$/, '').split('/').pop() || '').replace(/\.html?$/i, '')).replace(/ /g, '-');
+      var caminho = new URL(url).pathname.replace(/\/+$/, '');
+      // endereço típico de página de um produto (/produto/x, /produtos-detalhes/x, /product/x, /p/x, /item/x) com poucos links de cartão
+      if (/\/(produtos?[-_]detalhes?|detalhes?[-_](do[-_])?produto|ficha[-_]tecnica|ficha)\/[^/]{3,}$/i.test(caminho)) return true;
+      if (/\/(produto|product|p|item)\/[^/]{3,}$/i.test(caminho) &&
+        doc.querySelectorAll('a[href*="/produto/"],a[href*="/product/"],a[href*="/p/"],a[href*="/item/"]').length < 150) return true;
+      var seg = chaveTexto(decodeURIComponentSeguro(caminho.split('/').pop() || '').replace(/\.html?$/i, '')).replace(/ /g, '-');
       var tit = chaveTexto(titulo).replace(/ /g, '-');
       if (seg.split('-').length < 4 || tit.split('-').length < 2 || tit.length < 8 || seg.indexOf(tit.slice(0, 40)) !== 0) return false;
       var compra = doc.querySelector('input[type="number"],[name*="quant" i],[class*="quantidade"],[class*="qty"],[class*="comprar"],[class*="add-to-cart"],[class*="addtocart"],[class*="orcamento"],[class*="cotacao"],[class*="buy"]');
