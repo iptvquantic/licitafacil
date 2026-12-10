@@ -499,6 +499,7 @@
     });
   }
 
+  var RE_WP_FORA = /catalog|cartilh|document|download|manua|arquivo|biblioteca|noticia|not[ií]cia|blog|evento|case|depoiment|faq|vaga|sgi|pol[ií]tica|galeria|video|v[ií]deo|banner|slide|equipe|parceir|cliente|unidade|loja-fisica|treinamento|curso|certificad/i;
   function wordpress(incluirProduct) {
     X.fase = 'WordPress';
     return pedir(ORIGEM + '/wp-json/wp/v2/types', { json: true, tempo: 20000 }).then(function (r) {
@@ -508,7 +509,8 @@
         var nome = (t.slug || '') + ' ' + (t.name || '') + ' ' + (t.rest_base || '');
         if (t.slug === 'product') return !!incluirProduct && !!t.rest_base; // WooCommerce sem a interface da loja: lê os produtos pelo WordPress
         return t.rest_base && !/^(post|page|attachment|nav_menu_item|wp_|elementor|e-landing|jet|product$|shop_|acf|oembed|feedback|popup|font|ct_template|wpcf7|mailpoet|tablepress|revisao)/i.test(t.slug || '') &&
-          /produt|product|item|linha|catalog|portfolio|portifolio|modelo|equipament|solu|servi|aplica|serie|famil|marca|acessori/i.test(nome);
+          (/produt|product|\bitens?\b|\bitem|linha|portfolio|portifolio|modelo|equipament|solu|aplica|serie|famil|marca|acessori/i.test(nome) || /^(itens?|items?)$/i.test(t.slug || '')) &&
+          !RE_WP_FORA.test(nome);
       });
       return paralelo(tipos, 2, function (t) {
         var lista = [];
@@ -842,6 +844,8 @@
       if (duas) {
         linhas.forEach(function (r) {
           var k = r[0].replace(/[:：]\s*$/, '').trim();
+          if (/^(propriedades?|caracter[ií]sticas?|especifica[cç](ão|ões)|itens?|descri[cç][aã]o|par[aâ]metros?|dados?( t[eé]cnicos?)?|informa[cç](ão|ões))$/i.test(k) &&
+            /^(valor(es)?|descri[cç][aã]o|especifica[cç](ão|ões)|unidade|resultado|dados?|detalhes?)$/i.test(r[1].trim())) return;
           if (k && r[1] && k.length <= 60 && Object.keys(atrib).length < 40 && !atrib[k]) atrib[k] = r[1].slice(0, 400);
         });
         return;
@@ -890,6 +894,18 @@
   function organizar(R) {
     var paginas = R.paginas || [];
     var comuns = linhasComuns(paginas);
+    var urlsItens = {};
+    (R.api.wp || []).forEach(function (g) { g.itens.forEach(function (it) { if (it.url) urlsItens[chaveUrlSimples(it.url)] = 1; }); });
+    (R.api.woo || []).forEach(function (w) { if (w.url) urlsItens[chaveUrlSimples(w.url)] = 1; });
+    var paginasProduto = paginas.filter(function (p) { return p.produto || (p.ld && p.ld.length) || urlsItens[chaveUrlSimples(p.url)]; });
+    if (paginasProduto.length >= 8) {
+      var cont = {};
+      paginasProduto.forEach(function (p) {
+        var vistas = {};
+        String(p.texto || '').split('\n').forEach(function (l) { var k = l.trim().toLowerCase(); if (k && !vistas[k]) { vistas[k] = 1; cont[k] = (cont[k] || 0) + 1; } });
+      });
+      Object.keys(cont).forEach(function (k) { if (cont[k] >= Math.max(5, paginasProduto.length * 0.35) && k.split(' ').length <= 16) comuns[k] = 1; });
+    }
     var porUrl = {};
     paginas.forEach(function (p) { porUrl[chaveUrlSimples(p.url)] = p; });
     var precosPublicos = paginas.some(function (p) { return RE_PRECO.test(p.texto || ''); });
@@ -960,6 +976,7 @@
 
     // 2) tipos de conteúdo do WordPress (linhas de produtos de fábricas e distribuidores)
     (R.api.wp || []).forEach(function (g) {
+      if (RE_WP_FORA.test((g.tipo || '') + ' ' + (g.nome || '')) && !/produt|product/i.test((g.tipo || '') + ' ' + (g.nome || ''))) return;
       g.itens.forEach(function (it) {
         if (!it.nome || RE_GENERICO.test(it.nome)) return;
         var pg = pagDe(it.url);
@@ -1060,7 +1077,7 @@
     var titulo = String(e.titulo || '').split(/\s+[|\-–—:•·]\s+/).map(limpo).filter(function (t) { return t.length >= 2 && t.length <= 80 && !RE_GENERICO.test(t); });
     var raiz = BASE.split('.')[0].replace(/[^a-z0-9]/g, '').slice(0, 5);
     var doTitulo = titulo.filter(function (t) { return chaveTexto(t).replace(/ /g, '').indexOf(raiz) >= 0; })[0] || '';
-    f.nome = limpo((e.meta && e.meta['og:site_name']) || textoLd(org.name) || doTitulo || textoLd(org.legalName) || titulo[0] || BASE.split('.')[0]);
+    f.nome = limpo(doTitulo || (e.meta && e.meta['og:site_name']) || textoLd(org.name) || textoLd(org.legalName) || titulo[0] || BASE.split('.')[0]);
     if (f.nome.length > 80) f.nome = f.nome.slice(0, 80);
     var cnpj = textoLd(org.taxID || org.vatID);
     if (!cnpjOk(cnpj)) {
