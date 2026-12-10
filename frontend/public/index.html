@@ -488,6 +488,17 @@
               <button type="button" class="btn btn-secondary" data-acao="fonte" data-valor="muitogrande" aria-pressed="false" style="font-size:20px">Muito grande</button>
             </div>
           </div>
+
+          <div class="card" id="card-coleta">
+            <div class="card-header"><h3 class="card-title">Leitura completa de sites</h3></div>
+            <p class="text-sm">Para sites grandes de fornecedores: o navegador lê o site inteiro (todos os menus e produtos) e manda direto para a sua conta, sem gastar a cota da IA. Ela usa uma chave de envio que vale 12 horas e só serve para isso.</p>
+            <button type="button" class="btn btn-secondary btn-full mt-3" id="btn-coleta-chave" data-acao="gerar-chave-coleta">Gerar chave de envio</button>
+            <div id="coleta-chave-area" class="hidden mt-3" aria-live="polite">
+              <label class="form-label" for="coleta-chave">Chave de envio</label>
+              <input class="input mono" id="coleta-chave" readonly>
+              <p class="form-hint" id="coleta-chave-validade"></p>
+            </div>
+          </div>
         </div>
       </section>
 

@@ -387,6 +387,7 @@ function rotear() {
     abrirFornecedor(parseInt(partes[1], 10), partes[2] || null);
     return;
   }
+  if (secao === 'coleta') { mostrarSecao('config'); renderConfig(); gerarChaveColeta(); return; } // atalho da leitura completa de sites
   if (['busca', 'cotacao', 'importar', 'fornecedores', 'config', 'admin'].indexOf(secao) < 0) secao = 'busca';
   if (secao === 'admin' && !ESTADO.usuario.admin) secao = 'busca';
   mostrarSecao(secao);
@@ -2319,6 +2320,22 @@ function renderConfig() {
     });
   }
 }
+// Chave temporária para a leitura completa de sites (12 h; só envia produtos lidos de sites para esta conta)
+function gerarChaveColeta() {
+  var botao = $('btn-coleta-chave');
+  if (botao) { botao.disabled = true; botao.textContent = 'Gerando…'; }
+  apiPost('/api/coleta/token', {}).then(function (r) {
+    $('coleta-chave').value = r.token;
+    $('coleta-chave-validade').textContent = 'Vale até ' + new Date(r.expira_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '. Não compartilhe.';
+    mostrar('coleta-chave-area', true);
+    var card = $('card-coleta');
+    if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center' });
+  }).catch(function (err) {
+    showToast((err && err.message) || 'Não foi possível gerar a chave agora.', 'error');
+  }).then(function () {
+    if (botao) { botao.disabled = false; botao.textContent = 'Gerar outra chave'; }
+  });
+}
 function salvarPerfil(e) {
   e.preventDefault();
   var dados = { nome: valor('cfg-nome').trim() };
@@ -2578,6 +2595,7 @@ function aoClicar(e) {
     case 'novo-fornecedor': abrirModalFornecedor(null); break;
     case 'editar-fornecedor': abrirModalFornecedor(id); break;
     case 'add-contato': adicionarContatoForm(); break;
+    case 'gerar-chave-coleta': gerarChaveColeta(); break;
     case 'del-contato': removerContatoForm(parseInt(el.getAttribute('data-i'), 10) || 0); break;
     case 'excluir-fornecedor': pedirExclusaoFornecedor(id); break;
     case 'recarregar-fornecedores': carregarFornecedores(); break;
