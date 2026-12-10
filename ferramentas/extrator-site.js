@@ -9,9 +9,9 @@
 (function () {
   'use strict';
   if (window.__lf && window.__lf.rodando) return;
-  var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: true, maxApi: 30000, spa: true,
+  var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '1.5';
+  var VERSAO = '2.0';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -746,6 +746,396 @@
     return paralelo(lista, 2, function (u) { X.lidas++; return lerComQuadro(u); });
   }
 
+  // ─── organização (sem IA): loja, páginas e dados da empresa → fornecedor + produtos ───
+  var RE_GENERICO = /^(home|in[ií]cio|p[aá]gina inicial|produtos?|nossos produtos|todos os produtos|cat[aá]logos?|categorias?|linhas?( de produtos)?|solu[cç][oõ]es|servi[cç]os|contato|fale conosco|quem somos|sobre( n[oó]s)?|a empresa|empresa|institucional|blog|not[ií]cias|loja( virtual)?|shop|carrinho|minha conta|login|entrar|cadastr[eo].*|ver (mais|todos|produto)|saiba mais|leia mais|clique aqui|comprar|adicionar ao carrinho|veja (mais|tamb[eé]m)|voltar|pr[oó]xim[oa]|anterior|menu|buscar|pesquisar|ofertas|lan[cç]amentos|promo[cç][oõ]es|marcas|downloads?|v[ií]deos?|galeria|trabalhe conosco|pol[ií]tica.*|termos.*|ajuda|faq|d[uú]vidas.*|onde comprar|onde encontrar|representantes|seja (um )?revendedor|or[cç]amento|solicit[ea].*|404|p[aá]gina n[aã]o encontrada|resultados? da busca|segmentos|aplica[cç][oõ]es|biblioteca|cases.*|eventos.*|unidades.*|mapa do site)$/i;
+  var RE_FIM_PRODUTO = /^(produtos? relacionados?|voc[eê] (tamb[eé]m )?pode gostar|quem (viu|comprou)|veja tamb[eé]m|compre junto|avalia[cç][oõ]es|coment[aá]rios|perguntas|calcul(e|ar) (o )?frete|formas de pagamento|newsletter|cadastre-se|receba (nossas )?novidades)/i;
+  var RE_LIXO_LINHA = /^(compartilh|tweet|pin it|whatsapp$|facebook$|instagram$|comprar$|adicionar|quantidade|qtd|esgotado|avise-me|indispon[ií]vel|ver mais$|saiba mais$|clique aqui$|leia mais$|cep\b|frete\b|\d+x de |parcel|r\$\s*[\d.,]+\s*$|em estoque$|sku:?$|c[oó]digo:?$|ref\.?:?$|categoria:?$|tags?:?$|-$|\|$)/i;
+  var RE_CODIGO = /(?:^|[\s|(])(?:c[oó]d(?:igo)?\.?(?:\s+(?:do\s+)?(?:produto|item|fabricante|refer[eê]ncia|ref\.?))?|ref(?:er[eê]ncia)?\.?|sku|part\s*number|p\/n|modelo)\s*[:#º°.\-–]*\s*([A-Za-z0-9][A-Za-z0-9.\-\/]{0,24}[A-Za-z0-9])/i;
+  var RE_PRECO = /R\$\s*\d/;
+
+  function chaveTexto(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function chaveUrlSimples(u) { try { var x = new URL(u, ORIGEM); return x.hostname.replace(/^www\d?\./, '') + (x.pathname.replace(/\/+$/, '') || '/'); } catch (e) { return String(u || ''); } }
+  function cnpjOk(c) {
+    var d = String(c || '').replace(/\D/g, '');
+    if (d.length !== 14 || /^(\d)\1+$/.test(d)) return false;
+    function dv(base) { var p = base.length - 7, s = 0; for (var i = 0; i < base.length; i++) { s += base.charAt(i) * p--; if (p < 2) p = 9; } var r = s % 11; return r < 2 ? 0 : 11 - r; }
+    return dv(d.slice(0, 12)) === +d.charAt(12) && dv(d.slice(0, 13)) === +d.charAt(13);
+  }
+  function precoTexto(v, casas) {
+    var n = parseFloat(String(v).replace(',', '.'));
+    if (!isFinite(n) || n <= 0) return '';
+    if (casas != null) n = n / Math.pow(10, casas);
+    return 'R$ ' + n.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+  function textoLd(v) {
+    if (v == null) return '';
+    if (Array.isArray(v)) return textoLd(v[0]);
+    if (typeof v === 'object') return textoLd(v.name || v['@value'] || v.value || '');
+    return limpo(String(v));
+  }
+  function nomeLimpo(s) {
+    var t = limpo(String(s || '').replace(/\s*[|\-–—•]\s*[^|\-–—•]{2,60}$/, function (m) {
+      return new RegExp(BASE.split('.')[0].slice(0, 5), 'i').test(chaveTexto(m)) ? '' : m;
+    }));
+    return t.length > 200 ? t.slice(0, 200) : t;
+  }
+
+  // linhas que se repetem em muitas páginas (menu, rodapé, avisos) não descrevem nenhum produto
+  function linhasComuns(paginas) {
+    var cont = {};
+    paginas.forEach(function (p) {
+      var vistas = {};
+      String(p.texto || '').split('\n').forEach(function (l) {
+        var k = l.trim().toLowerCase();
+        if (!k || vistas[k]) return;
+        vistas[k] = 1;
+        cont[k] = (cont[k] || 0) + 1;
+      });
+    });
+    var limite = Math.max(4, Math.ceil(paginas.length * 0.2));
+    var comuns = {};
+    Object.keys(cont).forEach(function (k) { if (cont[k] >= limite) comuns[k] = 1; });
+    return comuns;
+  }
+  function textoUtil(p, comuns, nome) {
+    var nomeK = chaveTexto(nome);
+    var saida = [];
+    var linhas = String(p.texto || '').split('\n');
+    for (var i = 0; i < linhas.length; i++) {
+      var l = linhas[i].trim();
+      if (!l) continue;
+      if (RE_FIM_PRODUTO.test(l)) break;
+      if (comuns[l.toLowerCase()] || RE_LIXO_LINHA.test(l) || RE_GENERICO.test(l)) continue;
+      if (nomeK && chaveTexto(l) === nomeK) continue;
+      saida.push(l);
+    }
+    return saida;
+  }
+  function descricaoDe(linhas) {
+    var partes = [];
+    var total = 0;
+    for (var i = 0; i < linhas.length && total < 1400; i++) {
+      var l = linhas[i];
+      if (/^\|/.test(l) || l.split(' | ').length > 3) continue; // linha de tabela: vai nos atributos
+      partes.push(l);
+      total += l.length + 1;
+    }
+    var d = partes.join(' ').replace(/\s+/g, ' ').trim();
+    return d.length > 1500 ? d.slice(0, 1497) + '…' : d;
+  }
+  function codigoDe(linhas) {
+    for (var i = 0; i < Math.min(linhas.length, 60); i++) {
+      var m = RE_CODIGO.exec(' ' + linhas[i]);
+      if (m && /\d/.test(m[1]) && m[1].length <= 26) return m[1];
+    }
+    return '';
+  }
+
+  // tabela de 2 colunas = ficha técnica; tabela com cabeçalho e várias linhas = variações (uma por linha)
+  function lerTabelas(p) {
+    var atrib = {};
+    var variantes = [];
+    (p.tabelas || []).forEach(function (t) {
+      var linhas = t.filter(function (r) { return r.some(function (c) { return c; }); });
+      if (!linhas.length) return;
+      var duas = linhas.every(function (r) { return r.length === 2; });
+      if (duas) {
+        linhas.forEach(function (r) {
+          var k = r[0].replace(/[:：]\s*$/, '').trim();
+          if (k && r[1] && k.length <= 60 && Object.keys(atrib).length < 40 && !atrib[k]) atrib[k] = r[1].slice(0, 400);
+        });
+        return;
+      }
+      var cab = linhas[0];
+      var cols = cab.length;
+      var dados = linhas.slice(1).filter(function (r) { return r.length === cols; });
+      var cabecalhoOk = cols >= 2 && cab.every(function (c) { return c && c.length <= 60; }) && cab.filter(function (c) { return /^[\d.,\s]+$/.test(c); }).length === 0;
+      if (cabecalhoOk && dados.length >= 2 && dados.length <= 300 && cols <= 14) {
+        dados.forEach(function (r) {
+          var v = {};
+          cab.forEach(function (c, i) { if (r[i]) v[c] = r[i].slice(0, 200); });
+          if (r[0]) variantes.push({ rotulo: r[0].slice(0, 80), atributos: v });
+        });
+      }
+    });
+    (p.selecoes || []).forEach(function (s) {
+      var k = String(s.nome || 'Opções').replace(/^attribute_(pa_)?/i, '').replace(/[_-]+/g, ' ').trim();
+      if (k && s.opcoes && s.opcoes.length && !atrib[k] && Object.keys(atrib).length < 40) atrib[k.charAt(0).toUpperCase() + k.slice(1)] = s.opcoes.slice(0, 60).join(', ');
+    });
+    return { atributos: atrib, variantes: variantes };
+  }
+
+  function montarProduto(base, extras) {
+    var p = {};
+    ['nome', 'codigo', 'marca', 'categoria', 'descricao', 'preco', 'unidade'].forEach(function (c) { if (base[c]) p[c] = String(base[c]).slice(0, c === 'descricao' ? 1500 : 300); });
+    var at = Object.assign({}, base.atributos || {}, extras || {});
+    Object.keys(at).forEach(function (k) {
+      var rot = limpo(k).slice(0, 60);
+      var val = limpo(at[k]).slice(0, 480);
+      if (!rot || !val || p[rot] != null || /^(nome|name|produto)$/i.test(rot)) return;
+      p[rot] = val;
+    });
+    if (base.ean) p['EAN'] = String(base.ean).slice(0, 20);
+    if (base.url) p['Página do produto'] = String(base.url).slice(0, 300);
+    return p;
+  }
+
+  function categoriaDaTrilha(trilha, nome) {
+    var partes = String(trilha || '').split(/\s*>\s*/).map(limpo).filter(Boolean);
+    if (partes.length && /^(home|in[ií]cio|p[aá]gina inicial|loja|principal)$/i.test(partes[0])) partes.shift();
+    if (partes.length && chaveTexto(partes[partes.length - 1]) === chaveTexto(nome)) partes.pop();
+    return partes.slice(-3).join(' > ').slice(0, 200);
+  }
+
+  function organizar(R) {
+    var paginas = R.paginas || [];
+    var comuns = linhasComuns(paginas);
+    var porUrl = {};
+    paginas.forEach(function (p) { porUrl[chaveUrlSimples(p.url)] = p; });
+    var precosPublicos = paginas.some(function (p) { return RE_PRECO.test(p.texto || ''); });
+    var usadas = {};
+    var produtos = [];
+    var fontes = { loja: 0, wordpress: 0, paginas_produto: 0, paginas_linha: 0, variacoes: 0 };
+    function pagDe(url) { var k = chaveUrlSimples(url); var p = porUrl[k]; if (p) usadas[k] = 1; return p; }
+    function extrasDaPagina(p) { return p ? lerTabelas(p).atributos : {}; }
+    function add(prod) { if (prod && prod.nome && prod.nome.length >= 2 && !RE_GENERICO.test(prod.nome)) produtos.push(prod); }
+
+    // 1) lojas com interface pública (catálogo completo)
+    var woo = R.api.woo || [];
+    var filhos = {};
+    woo.filter(function (w) { return w.parent; }).forEach(function (v) { (filhos[v.parent] = filhos[v.parent] || []).push(v); });
+    woo.filter(function (w) { return !w.parent; }).forEach(function (w) {
+      var pg = pagDe(w.url);
+      var atrib = {};
+      (w.atributos || []).forEach(function (a) { if (a.nome && a.valores && a.valores.length) atrib[a.nome] = a.valores.join(', '); });
+      var base = { nome: w.nome, codigo: w.sku, categoria: (w.categorias || []).join(' | '), descricao: w.resumo && w.resumo.length > 40 ? w.resumo : (w.descricao || w.resumo || (pg ? descricaoDe(textoUtil(pg, comuns, w.nome)) : '')),
+        preco: precosPublicos && w.preco ? precoTexto(w.preco.preco, w.preco.casas) : '', atributos: atrib, url: w.url };
+      var vs = filhos[w.id] || [];
+      if (vs.length) {
+        vs.forEach(function (v) {
+          var rot = (v.nome || '').replace(w.nome, '').replace(/^\s*[-–—]\s*/, '').trim();
+          add(montarProduto(Object.assign({}, base, { nome: w.nome + (rot ? ' — ' + rot : ''), codigo: v.sku || base.codigo,
+            preco: precosPublicos && v.preco ? precoTexto(v.preco.preco, v.preco.casas) || base.preco : base.preco }), extrasDaPagina(pg)));
+          fontes.variacoes++;
+        });
+      } else {
+        add(montarProduto(base, extrasDaPagina(pg)));
+      }
+      fontes.loja++;
+    });
+    (R.api.shopify || []).forEach(function (s) {
+      var pg = pagDe(s.url);
+      var base = { nome: s.nome, marca: s.marca, categoria: s.tipo || '', descricao: s.descricao, url: s.url };
+      var vs = (s.variantes || []).filter(function (v) { return v.titulo && !/^default title$/i.test(v.titulo); });
+      if (vs.length > 1) {
+        vs.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: s.nome + ' — ' + v.titulo, codigo: v.sku, ean: v.ean, preco: precoTexto(v.preco) }), extrasDaPagina(pg))); fontes.variacoes++; });
+      } else {
+        var v0 = (s.variantes || [])[0] || {};
+        add(montarProduto(Object.assign({}, base, { codigo: v0.sku, ean: v0.ean, preco: precoTexto(v0.preco) }), extrasDaPagina(pg)));
+      }
+      fontes.loja++;
+    });
+    (R.api.vtex || []).forEach(function (x) {
+      var pg = pagDe(x.url);
+      var cat = (x.categorias || [])[0] || '';
+      var base = { nome: x.nome, marca: x.marca, codigo: x.ref, categoria: String(cat).split('/').filter(Boolean).join(' > '), descricao: x.descricao, atributos: x.specs || {}, url: x.url };
+      var itens = x.itens || [];
+      if (itens.length > 1) {
+        itens.forEach(function (i) { add(montarProduto(Object.assign({}, base, { nome: i.nome && chaveTexto(i.nome).indexOf(chaveTexto(x.nome)) >= 0 ? i.nome : x.nome + ' — ' + (i.nome || ''), codigo: i.ref || base.codigo, ean: i.ean, preco: precoTexto(i.preco) }), extrasDaPagina(pg))); fontes.variacoes++; });
+      } else {
+        var i0 = itens[0] || {};
+        add(montarProduto(Object.assign({}, base, { codigo: i0.ref || base.codigo, ean: i0.ean, preco: precoTexto(i0.preco) }), extrasDaPagina(pg)));
+      }
+      fontes.loja++;
+    });
+
+    // 2) tipos de conteúdo do WordPress (linhas de produtos de fábricas e distribuidores)
+    (R.api.wp || []).forEach(function (g) {
+      g.itens.forEach(function (it) {
+        if (!it.nome || RE_GENERICO.test(it.nome)) return;
+        var pg = pagDe(it.url);
+        var lin = pg ? textoUtil(pg, comuns, it.nome) : String(it.texto || '').split('\n');
+        var termos = (it.termos || []).map(function (t) { return t.split(':').slice(1).join(':'); }).filter(Boolean);
+        var tab = pg ? lerTabelas(pg) : { atributos: {}, variantes: [] };
+        var acf = {};
+        Object.keys(it.acf || {}).forEach(function (k) { var v = it.acf[k]; if (typeof v === 'string' || typeof v === 'number') { var t = limpo(htmlParaTexto(String(v))); if (t && t.length <= 400 && !/^https?:/.test(t)) acf[k.replace(/[_-]+/g, ' ')] = t; } });
+        var base = { nome: nomeLimpo(it.nome), codigo: codigoDe(lin), categoria: termos.filter(function (t, i, a) { return a.indexOf(t) === i; }).slice(0, 3).join(' | ') || g.nome,
+          descricao: descricaoDe(lin) || limpo(it.resumo || ''), atributos: Object.assign({}, acf, tab.atributos), url: it.url };
+        if (tab.variantes.length >= 2) tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: base.nome + ' — ' + v.rotulo }), v.atributos)); fontes.variacoes++; });
+        else add(montarProduto(base));
+        fontes.wordpress++;
+      });
+    });
+
+    // 3) páginas de produto (dados estruturados da loja ou cara de página de produto)
+    paginas.forEach(function (p, idx) {
+      var k = chaveUrlSimples(p.url);
+      if (usadas[k] || idx === 0) return;
+      var ld = (p.ld || [])[0];
+      var mi = (p.micro || [])[0];
+      if (!p.produto && !ld && !mi) return;
+      usadas[k] = 1;
+      var nome = nomeLimpo(textoLd(ld && ld.name) || (mi && mi.name) || p.h1 || (p.meta && p.meta['og:title']) || p.titulo);
+      if (!nome || RE_GENERICO.test(nome)) return;
+      var lin = textoUtil(p, comuns, nome);
+      var tab = lerTabelas(p);
+      var atrib = Object.assign({}, tab.atributos);
+      if (ld && Array.isArray(ld.additionalProperty)) ld.additionalProperty.forEach(function (a) { var n = textoLd(a.name), v = textoLd(a.value); if (n && v && !atrib[n]) atrib[n] = v; });
+      var oferta = ld && (Array.isArray(ld.offers) ? ld.offers[0] : ld.offers);
+      var preco = '';
+      if (precosPublicos) {
+        if (oferta) preco = precoTexto(oferta.price || oferta.lowPrice || (oferta.priceSpecification && oferta.priceSpecification.price));
+        if (!preco && mi && mi.price) preco = precoTexto(mi.price);
+      }
+      var base = { nome: nome, codigo: textoLd(ld && (ld.sku || ld.mpn || ld.productID)) || (mi && (mi.sku || mi.mpn || mi.productID)) || codigoDe(lin),
+        marca: textoLd(ld && ld.brand) || (mi && mi.brand) || '', categoria: textoLd(ld && ld.category) || categoriaDaTrilha(p.trilha, nome),
+        descricao: (ld && ld.description ? limpo(htmlParaTexto(textoLd(ld.description))) : '') || (mi && mi.description) || descricaoDe(lin),
+        preco: preco, ean: textoLd(ld && (ld.gtin13 || ld.gtin || ld.gtin14 || ld.gtin12 || ld.gtin8)) || (mi && (mi.gtin13 || mi.gtin)) || '', atributos: atrib, url: p.url };
+      var variantesLd = ld && Array.isArray(ld.hasVariant) ? ld.hasVariant : [];
+      if (variantesLd.length > 1) {
+        variantesLd.slice(0, 200).forEach(function (v) {
+          var o = Array.isArray(v.offers) ? v.offers[0] : v.offers;
+          add(montarProduto(Object.assign({}, base, { nome: nomeLimpo(textoLd(v.name)) || nome, codigo: textoLd(v.sku || v.mpn) || base.codigo, ean: textoLd(v.gtin13 || v.gtin) || '',
+            preco: precosPublicos && o ? precoTexto(o.price) : base.preco })));
+          fontes.variacoes++;
+        });
+      } else if (tab.variantes.length >= 2) {
+        tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: nome + ' — ' + v.rotulo }), v.atributos)); fontes.variacoes++; });
+      } else {
+        add(montarProduto(base));
+      }
+      fontes.paginas_produto++;
+    });
+
+    // 4) site institucional (sem loja): cada página de linha/produto vira um produto com a descrição do site
+    if (produtos.length < 5) {
+      var menuProduto = {};
+      (R.menus || []).forEach(function (m) { if (RE_PRODUTO.test(m.url) || /produt|linha|solu|categor|catalog/i.test(m.texto)) menuProduto[chaveUrlSimples(m.url)] = m.texto; });
+      paginas.forEach(function (p, idx) {
+        var k = chaveUrlSimples(p.url);
+        if (usadas[k] || idx === 0) return;
+        var caminho = decodeURIComponentSeguro(k.replace(/^[^/]*/, ''));
+        var ehLinha = RE_PRODUTO.test(caminho) || menuProduto[k];
+        if (!ehLinha || RE_CONTATO.test(caminho) || RE_FORA.test(caminho)) return;
+        var nome = nomeLimpo(p.h1 || (p.meta && p.meta['og:title']) || String(p.titulo || '').split(/\s[|\-–—]\s/)[0]);
+        if (!nome || nome.length < 3 || RE_GENERICO.test(nome)) return;
+        var lin = textoUtil(p, comuns, nome);
+        var desc = descricaoDe(lin);
+        var tab = lerTabelas(p);
+        if (desc.length < 30 && !Object.keys(tab.atributos).length && !tab.variantes.length) return; // página vazia ou só lista
+        usadas[k] = 1;
+        var base = { nome: nome, codigo: codigoDe(lin), categoria: categoriaDaTrilha(p.trilha, nome) || menuProduto[k] || '', descricao: desc, atributos: tab.atributos, url: p.url };
+        if (tab.variantes.length >= 2) tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: nome + ' — ' + v.rotulo }), v.atributos)); fontes.variacoes++; });
+        else add(montarProduto(base));
+        fontes.paginas_linha++;
+      });
+    }
+
+    // 5) sem repetidos (mesmo nome e código)
+    var vistos = {};
+    var unicos = [];
+    produtos.forEach(function (p) {
+      var k = chaveTexto(p.nome) + '|' + chaveTexto(p.codigo);
+      if (vistos[k]) return;
+      vistos[k] = 1;
+      unicos.push(p);
+    });
+    return { produtos: unicos.slice(0, 30000), fontes: fontes, precosPublicos: precosPublicos };
+  }
+
+  function fornecedorDe(R) {
+    var e = R.empresa || {};
+    var org = (e.orgs || []).filter(function (o) { return o && (o.name || o.legalName); })[0] || {};
+    var textos = [e.rodape || ''].concat((e.textos || []).map(function (t) { return t.texto; })).join('\n');
+    var f = {};
+    var titulo = String(e.titulo || '').split(/\s+[|\-–—:•·]\s+/).map(limpo).filter(function (t) { return t.length >= 2 && t.length <= 80 && !RE_GENERICO.test(t); });
+    var raiz = BASE.split('.')[0].replace(/[^a-z0-9]/g, '').slice(0, 5);
+    var doTitulo = titulo.filter(function (t) { return chaveTexto(t).replace(/ /g, '').indexOf(raiz) >= 0; })[0] || '';
+    f.nome = limpo((e.meta && e.meta['og:site_name']) || textoLd(org.name) || doTitulo || textoLd(org.legalName) || titulo[0] || BASE.split('.')[0]);
+    if (f.nome.length > 80) f.nome = f.nome.slice(0, 80);
+    var cnpj = textoLd(org.taxID || org.vatID);
+    if (!cnpjOk(cnpj)) {
+      cnpj = '';
+      var achados = textos.match(/\b\d{2}[.\s]?\d{3}[.\s]?\d{3}\s?\/?\s?\d{4}[-\s]?\d{2}\b/g) || [];
+      for (var i = 0; i < achados.length; i++) if (cnpjOk(achados[i])) { cnpj = achados[i]; break; }
+    }
+    if (cnpj) f.cnpj = cnpj;
+    var tels = (e.tel || []).concat(textoLd(org.telephone) ? [textoLd(org.telephone)] : []);
+    var fixo = tels.filter(function (t) { var d = t.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''); return d.length === 10 || /^0800/.test(d); })[0];
+    f.telefone = fixo || tels[0] || '';
+    var was = (e.whatsapp || []).map(function (n) { return n.replace(/^55(?=\d{10,11}$)/, ''); });
+    f.whatsapp = was[0] || '';
+    var mails = (e.email || []).concat((textos.match(/[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+/gi) || []).map(function (x) { return x.toLowerCase(); }))
+      .filter(function (m) { return !/\.(png|jpe?g|gif|webp|svg)$/i.test(m) && !/sentry|wixpress|example|seudominio|email\.com$|dominio\.com/i.test(m); });
+    f.email = mails.filter(function (m) { return /^(vendas|comercial|contato|atendimento|sac|orcamento)/.test(m); })[0] || mails[0] || textoLd(org.email) || '';
+    var end = org.address;
+    if (end && typeof end === 'object') end = [end.streetAddress, end.addressLocality, end.addressRegion, end.postalCode].map(textoLd).filter(Boolean).join(', ');
+    if (!end) { var mc = /[^\n]{0,140}\b\d{5}-?\d{3}\b[^\n]{0,40}/.exec(textos); end = mc ? limpo(mc[0]) : ''; }
+    if (end) f.endereco = String(end).slice(0, 300);
+    var desc = (e.meta && (e.meta['og:description'] || e.meta.description)) || textoLd(org.description);
+    if (desc) f.especialidade = limpo(desc).slice(0, 300);
+    f.site = ORIGEM;
+    Object.keys(f).forEach(function (k) { if (!f[k]) delete f[k]; });
+    return f;
+  }
+
+  function relatorioDe(R, org) {
+    var st = R.estatisticas || {};
+    var partes = ['Lido do site em ' + new Date(R.data).toLocaleDateString('pt-BR') + ': ' + (st.paginas_lidas || 0).toLocaleString('pt-BR') + ' páginas'];
+    if (org.fontes.loja) partes.push(org.fontes.loja.toLocaleString('pt-BR') + ' itens da loja virtual');
+    partes.push(org.produtos.length.toLocaleString('pt-BR') + ' produtos');
+    var r = partes.join(', ') + '.';
+    if (!st.completo && st.na_fila) r += ' Faltaram ' + st.na_fila.toLocaleString('pt-BR') + ' páginas (site grande).';
+    if ((R.plataforma || []).indexOf('montado-por-javascript') >= 0) r += ' Site montado por JavaScript.';
+    return r.slice(0, 280);
+  }
+
+  // ─── envio direto para a conta (chave temporária de envio; o login da conta não passa por aqui) ───
+  async function enviar(R, cfg) {
+    X.fase = 'organizando';
+    var org = organizar(R);
+    var forn = fornecedorDe(R);
+    var relatorio = relatorioDe(R, org);
+    X.organizado = { produtos: org.produtos.length, fontes: org.fontes, fornecedor: forn.nome };
+    var api = String(cfg.api || 'https://licitafacil-one.vercel.app').replace(/\/$/, '');
+    var tam = cfg.porParte || 1200;
+    var partes = [];
+    for (var i = 0; i < org.produtos.length; i += tam) partes.push(org.produtos.slice(i, i + tam));
+    if (!partes.length) partes.push([]);
+    var catalogoId = null;
+    var resumo = null;
+    X.fase = 'enviando';
+    for (var n = 0; n < partes.length; n++) {
+      var corpo = { dominio: BASE, www: /^www\./.test(HOST), parte: n + 1, total: partes.length, catalogo_id: catalogoId, produtos: partes[n],
+        substituir: !!cfg.substituir, paginas: (R.estatisticas || {}).paginas_lidas || 0 };
+      if (n === 0) { corpo.fornecedor = forn; corpo.relatorio = relatorio; }
+      var r = null;
+      for (var t = 0; t < 4; t++) {
+        r = await pedir(api + '/api/coleta/enviar', { method: 'POST', json: true, tempo: 120000,
+          headers: { 'Content-Type': 'application/json', 'X-Coleta': cfg.token }, body: JSON.stringify(corpo) });
+        if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429)) break;
+        await dormir(5000 * (t + 1));
+      }
+      if (!r || !r.ok) {
+        X.envio = { erro: (r && r.json && r.json.error) || ('falhou (' + (r && r.status) + ')'), code: r && r.json && r.json.code, parte: n + 1, total: partes.length };
+        X.fase = 'erro no envio';
+        return X.envio;
+      }
+      if (n === 0) { catalogoId = r.json.catalogo_id; resumo = r.json; }
+      X.enviadas = n + 1;
+    }
+    X.envio = { ok: true, fornecedor_id: resumo.fornecedor_id, fornecedor_criado: resumo.fornecedor_criado, catalogo_id: catalogoId,
+      produtos: org.produtos.length, partes: partes.length, nome: forn.nome, motivo: resumo.motivo || '' };
+    X.fase = 'enviado';
+    // nada fica guardado no computador depois do envio
+    try { indexedDB.deleteDatabase('lf-extrator'); } catch (e) { /* ok */ }
+    X.resultado = null;
+    return X.envio;
+  }
+  X.organizar = function () { return X.resultado ? organizar(X.resultado) : null; };
+  X.fornecedor = function () { return X.resultado ? fornecedorDe(X.resultado) : null; };
+  X.enviar = function (cfg) { return X.resultado ? enviar(X.resultado, cfg || CFG.enviar || {}) : Promise.resolve('sem resultado'); };
+
   // ─── fim: arquivo ────────────────────────────────────────────────────────
   function nomeArquivo() { return 'extr_' + BASE.replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '') + '.json'; }
   function baixar() {
@@ -793,14 +1183,22 @@
   X.recuperar = function () { return recuperar().then(function (r) { if (r) { X.resultado = r; X.rodando = false; X.fase = 'recuperado'; return baixar(); } return 'nada guardado'; }); };
   X.estado = function () {
     return [BASE, X.fase, 'lidas ' + X.lidas, 'fila ' + X.naFila, 'api ' + X.produtosApi, 'produto(pág) ' + X.paginasProduto, 'falhas ' + X.falhas + (X.limitado ? ' (429: ' + X.limitado + ')' : ''),
-      Math.round(agora() / 1000) + 's', X.baixado ? 'baixado ' + X.baixado : (X.rodando ? 'rodando' : 'pronto')].join(' · ');
+      Math.round(agora() / 1000) + 's', X.envio ? (X.envio.ok ? 'ENVIADO ' + X.envio.produtos + ' produtos (forn ' + X.envio.fornecedor_id + (X.envio.fornecedor_criado ? ' novo' : ' existente') + ')' : 'ERRO ' + X.envio.erro + ' ' + (X.envio.code || '')) :
+        (X.baixado ? 'baixado ' + X.baixado : (X.rodando ? 'rodando' : 'pronto'))].join(' · ');
   };
 
   // ─── execução ────────────────────────────────────────────────────────────
   (async function () {
     if (CFG.restaurar) {
       var antigo = await recuperar();
-      if (antigo) { X.resultado = antigo; X.rodando = false; X.fase = 'recuperado'; baixar(); return; }
+      if (antigo) {
+        X.resultado = antigo;
+        X.fase = 'recuperado';
+        if (CFG.enviar && CFG.enviar.token) { try { await enviar(antigo, CFG.enviar); } catch (e) { log('envio: ' + e.message); X.fase = 'erro no envio'; } }
+        else if (CFG.baixar) baixar();
+        X.rodando = false;
+        return;
+      }
       X.fase = 'nada guardado: lendo de novo';
     }
     try {
@@ -875,7 +1273,8 @@
     }
     X.resultado = R;
     X.guardado = await guardar(R);
+    if (CFG.enviar && CFG.enviar.token) { try { await enviar(R, CFG.enviar); } catch (e) { log('envio: ' + e.message); X.fase = 'erro no envio'; } }
+    else if (CFG.baixar) { try { baixar(); } catch (e) { log('baixar: ' + e.message); } }
     X.rodando = false;
-    if (CFG.baixar) { try { baixar(); } catch (e) { log('baixar: ' + e.message); } }
   })();
 })();
