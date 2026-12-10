@@ -16,7 +16,7 @@ const limiteToken = rateLimit({
 });
 router.post('/token', requireAuth, requireAcesso, limiteToken, async (req, res) => {
   try {
-    res.status(201).json(Object.assign({ ok: true }, await coleta.criarToken(req.usuario.id)));
+    res.status(201).json(Object.assign({ ok: true }, await coleta.criarToken(req.usuario.id, req.body && req.body.dias)));
   } catch (err) {
     console.error('Erro ao criar chave de coleta:', err.message);
     res.status(500).json({ error: 'Não foi possível criar a chave de envio.' });

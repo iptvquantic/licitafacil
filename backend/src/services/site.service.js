@@ -584,6 +584,16 @@ async function lerSite(entrada) {
   if (via === 'leitor_externo') avisos.push('O site foi lido por um leitor externo gratuito (ele mostra o conteúdo montado por JavaScript).');
   if (inicio.semCertificado) avisos.push('O certificado de segurança do site está vencido ou incompleto. Li só o texto público; confira os dados antes de salvar.');
   if (Date.now() >= prazo - 3000) avisos.push('O site é grande: li as páginas principais dentro do tempo.');
+  // páginas de produtos encontradas e não lidas nesta leitura: avisa quanto ficou de fora
+  const chaveDe = function (u) { try { return chaveUrl(typeof u === 'string' ? new URL(u) : u); } catch (e) { return String(u); } };
+  const lidasSet = new Set(paginas.map(function (p) { return chaveDe(p.url); }));
+  visitadas.forEach(function (v) { lidasSet.add(typeof v === 'string' && !/^https?:/.test(v) ? v : chaveDe(v)); });
+  const faltam = avaliarLinks(todosLinks, base, dominio, new Set()).paginas
+    .filter(function (p) { return p.produto && !lidasSet.has(chaveDe(p.url)); }).length;
+  if (faltam > 0) {
+    avisos.push('Ficaram ' + faltam + ' página' + (faltam === 1 ? '' : 's') + ' de produtos sem ler (li ' + paginas.length + '). ' +
+      'Para trazer o site inteiro de uma vez, use "Ler site inteiro" em Configurações → Leitura completa de sites.');
+  }
 
   const fornecedor = fornecedorDoSite({
     nos: nos, siteNome: analise.siteNome, titulo: analise.titulo, descricao: analise.descricao, dominio: dominio,

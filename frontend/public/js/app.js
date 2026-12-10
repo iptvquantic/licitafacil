@@ -2336,6 +2336,26 @@ function gerarChaveColeta() {
     if (botao) { botao.disabled = false; botao.textContent = 'Gerar outra chave'; }
   });
 }
+// Botão de favoritos "Ler site inteiro": abre a leitura completa no site do fornecedor com uma chave de envio de 30 dias
+function criarFavoritoColeta() {
+  var botao = $('btn-coleta-favorito');
+  setLoading(botao, true, 'Criando…');
+  apiPost('/api/coleta/token', { dias: 30 }).then(function (r) {
+    var origem = window.location.origin;
+    var cfg = JSON.stringify({ painel: true, enviar: { token: r.token, api: origem } });
+    var codigo = '(function(){if(window.__lf&&window.__lf.rodando){alert("O LicitaFácil já está lendo este site.");return;}window.__lfCfg=' + cfg +
+      ';var s=document.createElement("script");s.src="' + origem + '/js/leitor-completo.js?v=' + VERSAO_APP + '";s.onerror=function(){alert("Este site bloqueia a leitura completa. Use Importar catálogo > Ler o site.");};document.body.appendChild(s);})();';
+    var link = $('coleta-favorito');
+    link.setAttribute('href', 'javascript:' + encodeURIComponent(codigo));
+    $('coleta-favorito-validade').textContent = 'O botão vale até ' + new Date(r.expira_em).toLocaleDateString('pt-BR') + '. Depois disso, crie outro aqui.';
+    mostrar('coleta-favorito-area', true);
+    setLoading(botao, false);
+    botao.textContent = 'Criar outro botão';
+  }).catch(function (err) {
+    setLoading(botao, false);
+    showToast((err && err.message) || 'Não foi possível criar o botão agora.', 'error');
+  });
+}
 function salvarPerfil(e) {
   e.preventDefault();
   var dados = { nome: valor('cfg-nome').trim() };
@@ -2596,6 +2616,7 @@ function aoClicar(e) {
     case 'editar-fornecedor': abrirModalFornecedor(id); break;
     case 'add-contato': adicionarContatoForm(); break;
     case 'gerar-chave-coleta': gerarChaveColeta(); break;
+    case 'criar-favorito-coleta': criarFavoritoColeta(); break;
     case 'copiar-chave-coleta':
       copiarTexto($('coleta-chave').textContent || '').then(function () { showToast('Chave copiada.', 'success'); }, function () { showToast('Selecione a chave e use Ctrl+C.', 'info'); });
       break;
@@ -2745,7 +2766,7 @@ window.addEventListener('error', function (ev) {
 });
 
 // ─── Versão nova publicada: avisa para atualizar (a tela aberta há horas continua com o código antigo) ───
-var VERSAO_APP = '3.8.1'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
+var VERSAO_APP = '3.8.2'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
 function compararVersao(a, b) {
   var x = String(a || '0').split('.'), y = String(b || '0').split('.');
   for (var i = 0; i < 3; i++) {

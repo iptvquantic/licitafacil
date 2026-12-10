@@ -19,14 +19,16 @@ class ErroColeta extends Error {
 
 function hash(token) { return crypto.createHash('sha256').update(String(token)).digest('hex'); }
 
-async function criarToken(usuarioId) {
+async function criarToken(usuarioId, dias) {
   const token = 'lfc_' + crypto.randomBytes(32).toString('base64url');
-  const expira = new Date(Date.now() + HORAS_TOKEN * 3600 * 1000);
+  const d = Math.min(30, Math.max(0, parseInt(dias, 10) || 0));
+  const expira = new Date(Date.now() + (d ? d * 24 : HORAS_TOKEN) * 3600 * 1000);
   // as chaves vencidas do usuário saem na hora
   await db.query('DELETE FROM coleta_tokens WHERE usuario_id = $1 AND expira_em < NOW()', [usuarioId]);
+  const maxUsos = d ? 3000 : MAX_USOS_TOKEN;
   await db.query('INSERT INTO coleta_tokens (usuario_id, token_hash, expira_em, max_usos) VALUES ($1, $2, $3, $4)',
-    [usuarioId, hash(token), expira, MAX_USOS_TOKEN]);
-  return { token: token, expira_em: expira.toISOString(), max_envios: MAX_USOS_TOKEN };
+    [usuarioId, hash(token), expira, maxUsos]);
+  return { token: token, expira_em: expira.toISOString(), max_envios: maxUsos };
 }
 
 // Confere a chave e gasta um uso (de forma atômica). Devolve o usuário dono, com o plano conferido.

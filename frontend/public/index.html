@@ -11,8 +11,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/app.css?v=3.8.1">
-  <script src="js/utils.js?v=3.8.1"></script>
+  <link rel="stylesheet" href="css/app.css?v=3.8.2">
+  <script src="js/utils.js?v=3.8.2"></script>
 </head>
 <body>
 <a href="#conteudo" class="skip-link">Pular para o conteúdo</a>
@@ -491,8 +491,18 @@
 
           <div class="card" id="card-coleta">
             <div class="card-header"><h3 class="card-title">Leitura completa de sites</h3></div>
-            <p class="text-sm">Para sites grandes de fornecedores: o navegador lê o site inteiro (todos os menus e produtos) e manda direto para a sua conta, sem gastar a cota da IA. Ela usa uma chave de envio que vale 12 horas e só serve para isso.</p>
-            <button type="button" class="btn btn-secondary btn-full mt-3" id="btn-coleta-chave" data-acao="gerar-chave-coleta">Gerar chave de envio</button>
+            <p class="text-sm">Para sites grandes de fornecedores: o navegador lê o site inteiro (todos os menus e produtos) e manda direto para a sua conta, sem gastar a cota da IA.</p>
+            <ol class="passos-favorito text-sm mt-3">
+              <li>Clique em <strong>Criar botão</strong>.</li>
+              <li>Arraste o botão <strong>Ler site inteiro</strong> para a barra de favoritos do navegador.</li>
+              <li>Abra o site do fornecedor e clique no favorito. Deixe a aba aberta até aparecer <strong>Pronto</strong>.</li>
+            </ol>
+            <button type="button" class="btn btn-primary btn-full mt-3" id="btn-coleta-favorito" data-acao="criar-favorito-coleta">Criar botão</button>
+            <div id="coleta-favorito-area" class="hidden mt-3" aria-live="polite">
+              <a class="btn btn-secondary btn-full favorito-coleta" id="coleta-favorito" href="#" draggable="true" title="Arraste para a barra de favoritos">Ler site inteiro</a>
+              <p class="form-hint" id="coleta-favorito-validade"></p>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm mt-3" id="btn-coleta-chave" data-acao="gerar-chave-coleta">Gerar só a chave de envio (avançado)</button>
             <div id="coleta-chave-area" class="hidden mt-3" aria-live="polite">
               <p class="form-label" id="coleta-chave-rotulo">Chave de envio</p>
               <p class="chave-coleta mono" id="coleta-chave" aria-labelledby="coleta-chave-rotulo"></p>
@@ -790,11 +800,11 @@
   </div>
 </div>
 
-<script src="js/leitor.js?v=3.8.1"></script>
-<script src="js/importador.js?v=3.8.1"></script>
-<script src="js/cotacao.js?v=3.8.1"></script>
-<script src="js/etiquetas.js?v=3.8.1"></script>
-<script src="js/site.js?v=3.8.1"></script>
-<script src="js/app.js?v=3.8.1"></script>
+<script src="js/leitor.js?v=3.8.2"></script>
+<script src="js/importador.js?v=3.8.2"></script>
+<script src="js/cotacao.js?v=3.8.2"></script>
+<script src="js/etiquetas.js?v=3.8.2"></script>
+<script src="js/site.js?v=3.8.2"></script>
+<script src="js/app.js?v=3.8.2"></script>
 </body>
 </html>

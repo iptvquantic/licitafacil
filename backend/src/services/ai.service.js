@@ -23,6 +23,28 @@ function modelosGemini() {
 }
 function ehGemini(modelo) { return String(modelo).indexOf(PREFIXO_GEMINI) === 0; }
 
+// Cota gratuita maior: cada modelo Gemini "flash" tem a própria cota diária. Além dos configurados, usa os outros
+// "flash" que a chave enxerga (lista lida 1 vez a cada 6 h). GEMINI_DESCOBRIR=0 desliga. Falhou a lista: segue só com os fixos.
+const geminiExtras = { ate: 0, lista: [] };
+const RE_GEMINI_FLASH = /^gemini-(\d+(\.\d+)?-)?flash(-lite)?(-latest|-\d{3}|-preview(-[a-z0-9.-]+)?)?$/;
+async function descobrirGemini() {
+  if (process.env.GEMINI_DESCOBRIR === '0' || !geminiConfigurado()) return [];
+  if (geminiExtras.ate > Date.now()) return geminiExtras.lista;
+  geminiExtras.ate = Date.now() + 30 * 60000; // erro: tenta de novo em 30 min
+  try {
+    const r = await fetch(BASE_GEMINI + '/models', { headers: { Authorization: 'Bearer ' + process.env.GEMINI_API_KEY }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return geminiExtras.lista;
+    const j = await r.json();
+    const fixos = modelosGemini();
+    geminiExtras.lista = (j.data || j.models || []).map(function (m) { return String((m && (m.id || m.name)) || '').replace(/^models\//, ''); })
+      .filter(function (id) { return RE_GEMINI_FLASH.test(id) && !/image|tts|audio|live|thinking|exp/.test(id) && fixos.indexOf(PREFIXO_GEMINI + id) < 0; })
+      .slice(0, 8)
+      .map(function (id) { return PREFIXO_GEMINI + id; });
+    geminiExtras.ate = Date.now() + SEIS_HORAS;
+  } catch (e) { /* sem lista: fica com os modelos fixos */ }
+  return geminiExtras.lista;
+}
+
 // Famílias preferidas por tarefa: as que estiverem gratuitas no momento sobem na fila
 const PREFERIDOS = {
   texto: ['gemma-4-31b', 'nemotron-3-ultra', 'nemotron-3.5-super', 'gemma-4-26b', 'inkling', 'dots-3', 'deepseek', 'llama-4',
@@ -96,7 +118,10 @@ function infoModelo(id) {
 async function candidatos(tarefa, max, evitar) {
   evitar = evitar || [];
   const lista = [];
-  if (geminiConfigurado() && !(estado.geminiDesligadoAte > Date.now())) modelosGemini().forEach(function (m) { lista.push(m); });
+  if (geminiConfigurado() && !(estado.geminiDesligadoAte > Date.now())) {
+    modelosGemini().forEach(function (m) { lista.push(m); });
+    (await descobrirGemini()).forEach(function (m) { lista.push(m); });
+  }
   if (openrouterConfigurado()) {
     const fixo = tarefa === 'visao' ? process.env.OPENROUTER_MODEL_VISAO : process.env.OPENROUTER_MODEL;
     if (fixo) lista.push(fixo);
@@ -112,8 +137,9 @@ async function candidatos(tarefa, max, evitar) {
   // primeiro os modelos sem pausa; os pausados (erro recente) ficam no fim como última chance
   const pausados = unicos.filter(function (id) { return livres.indexOf(id) < 0; });
   const ordem = livres.concat(pausados);
-  // o Gemini (até 2 modelos, só os sem pausa) vem antes e não ocupa as vagas dos modelos do OpenRouter
-  const doGemini = livres.filter(ehGemini).slice(0, 2);
+  // o Gemini (até 3 modelos, só os sem pausa) vem antes e não ocupa as vagas dos modelos do OpenRouter;
+  // o modelo que esgotou a cota do dia fica pausado e o próximo "flash" assume
+  const doGemini = livres.filter(ehGemini).slice(0, 3);
   return doGemini.concat(ordem.filter(function (id) { return !ehGemini(id); }).slice(0, max || 4));
 }
 
@@ -547,7 +573,11 @@ const PROMPT_SITE = 'Você extrai dados do SITE de um fornecedor brasileiro (mat
   '10. Produtos são os itens que o fornecedor VENDE. Se o site só mostra linhas ou categorias (sem itens com medida ou código), liste cada ' +
   'linha como um produto, com "categoria" e uma "descricao" curta do que o site diz. Nunca invente medidas, códigos ou preços.\n' +
   '11. Linhas "Produto: … | Código: … | Preço: …" vêm dos dados estruturados do site: use-as como estão.\n' +
-  '12. "fornecedor.especialidade": 1 frase com o que a empresa vende (ex.: "Fabricante de fios e cabos elétricos de baixa tensão").';
+  '12. "fornecedor.especialidade": 1 frase com o que a empresa vende (ex.: "Fabricante de fios e cabos elétricos de baixa tensão").\n' +
+  '13. Leia TUDO: liste cada produto do texto, sem resumir nem pular, mesmo que sejam centenas. Cada tamanho, cor, bitola, modelo ou ' +
+  'código diferente é um produto separado; tabela de medidas/códigos = uma linha por produto.\n' +
+  '14. "nome" = o nome completo como aparece no site (com medida/modelo); "categoria" = o caminho do menu ou da trilha (ex.: "Elétrica > Fios e Cabos").\n' +
+  '15. Preço só se estiver escrito no texto (nunca "sob consulta" como preço). Página cortada no meio: devolva o que leu; o sistema pede o resto.';
 
 // Prazos da leitura de catálogo: na Vercel (Fluid compute) a função pode durar até 300 s; o streaming devolve o que
 // já chegou se o prazo acabar (o navegador pede o resto). Fora da Vercel (Render/local) o prazo é maior.
