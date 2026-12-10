@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.0';
+  var VERSAO = '2.1';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -1140,7 +1140,13 @@
     for (var n = 0; n < partes.length; n++) {
       var corpo = { dominio: BASE, www: /^www\./.test(HOST), parte: n + 1, total: partes.length, catalogo_id: catalogoId, produtos: partes[n],
         substituir: !!cfg.substituir, paginas: (R.estatisticas || {}).paginas_lidas || 0 };
-      if (n === 0) { corpo.fornecedor = forn; corpo.relatorio = relatorio; }
+      if (n === 0) {
+        // vendedores e etiquetas que o dono já tinha para este fornecedor (lista dele) entram junto
+        if (Array.isArray(cfg.contatos) && cfg.contatos.length) forn.contatos = cfg.contatos;
+        corpo.fornecedor = forn;
+        corpo.relatorio = relatorio;
+        if (Array.isArray(cfg.etiquetas)) corpo.etiquetas = cfg.etiquetas;
+      }
       var r = null;
       for (var t = 0; t < 4; t++) {
         r = await pedir(api + '/api/coleta/enviar', { method: 'POST', json: true, tempo: 120000,
