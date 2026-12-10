@@ -864,6 +864,8 @@
     });
     (p.selecoes || []).forEach(function (s) {
       var k = String(s.nome || 'Opções').replace(/^attribute_(pa_)?/i, '').replace(/[_-]+/g, ' ').trim();
+      if (/ordenar|ordem|sort|exibir|mostrar|por p[aá]gina|limit|quantidade|qtd|parcel|frete|estado|uf\b|cidade|pa[ií]s|idioma|moeda/i.test(k) ||
+        s.opcoes.some(function (o) { return /^(padr[aã]o|de a a z|menor pre[cç]o|maior pre[cç]o|mais vendidos|lan[cç]amentos)$/i.test(o); })) return;
       if (k && s.opcoes && s.opcoes.length && !atrib[k] && Object.keys(atrib).length < 40) atrib[k.charAt(0).toUpperCase() + k.slice(1)] = s.opcoes.slice(0, 60).join(', ');
     });
     return { atributos: atrib, variantes: variantes };
@@ -1000,6 +1002,10 @@
       var ld = (p.ld || [])[0];
       var mi = (p.micro || [])[0];
       if (!p.produto && !ld && !mi) return;
+      // listagem com vários produtos (cada um tem a própria página): não é um produto
+      var refs = (String(p.texto || '').match(/\b(?:ref|c[oó]d(?:igo)?|sku)\.?\s*[:#]/gi) || []).length;
+      if (!ld && (p.cards || []).length >= 6 && refs >= 3) return;
+      if (ld && (p.ld || []).length >= 4 && !/product/i.test((p.meta && p.meta['og:type']) || '')) return;
       usadas[k] = 1;
       var nome = nomeLimpo(textoLd(ld && ld.name) || (mi && mi.name) || p.h1 || (p.meta && p.meta['og:title']) || p.titulo);
       if (!nome || RE_GENERICO.test(nome)) return;
@@ -1099,7 +1105,7 @@
     if (!end) { var mc = /[^\n]{0,140}\b\d{5}-?\d{3}\b[^\n]{0,40}/.exec(textos); end = mc ? limpo(mc[0]) : ''; }
     if (end) f.endereco = String(end).slice(0, 300);
     var desc = (e.meta && (e.meta['og:description'] || e.meta.description)) || textoLd(org.description);
-    if (desc) f.especialidade = limpo(desc).slice(0, 300);
+    if (desc && !/desenvolvid[oa] por|todos os direitos|powered by|copyright|©|plataforma|loja virtual criada|site criado/i.test(desc) && desc.length >= 20) f.especialidade = limpo(desc).slice(0, 300);
     f.site = ORIGEM;
     Object.keys(f).forEach(function (k) { if (!f[k]) delete f[k]; });
     return f;
