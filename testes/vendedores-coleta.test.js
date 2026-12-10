@@ -71,7 +71,7 @@ async function api(method, caminho, body, token, cab) {
   check(r.s === 404, 'parte 2 de outro site não entra no catálogo', r);
   r = await api('GET', '/api/fornecedores/' + FS, null, A);
   check(r.s === 200 && r.j.cnpj === '11.222.333/0001-81' && r.j.site === 'https://www.fiosteste.com.br' && r.j.total_produtos === 5, 'fornecedor com CNPJ, site e 5 produtos', r.j);
-  check((r.j.catalogos || []).some(function (c2) { return c2.origem === 'site' && c2.nome_arquivo === 'Site fiosteste.com.br' && /5 produtos/.test(c2.ia_info || ''); }), 'catálogo "Site fiosteste.com.br" com o resumo da leitura', r.j.catalogos);
+  check((r.j.catalogos || []).some(function (c2) { return c2.origem === 'site' && c2.nome_arquivo === 'Site fiosteste.com.br (leitura completa)' && /5 produtos/.test(c2.ia_info || ''); }), 'catálogo "Site fiosteste.com.br (leitura completa)" com o resumo da leitura', r.j.catalogos);
   r = await api('POST', '/api/busca', { consulta: 'cabo flex 2,5' }, A);
   check(r.s === 200 && JSON.stringify(r.j).indexOf('Cabo Flex 2,5mm') >= 0, 'busca acha o produto lido do site', r.j && r.j.total);
   r = await api('POST', '/api/coleta/enviar', { dominio: 'fiosteste.com.br', parte: 1, total: 1, produtos: prods, fornecedor: { nome: 'Fios Teste' } }, null, { 'X-Coleta': CH });
@@ -96,6 +96,15 @@ async function api(method, caminho, body, token, cab) {
     produtos: [{ nome: 'Placa EPS 30mm', codigo: 'EPS30' }], fornecedor: { nome: 'Isopor Teste', contatos: [{ nome: 'Outro', whatsapp: '(21) 97777-1111' }] } }, null, { 'X-Coleta': CH });
   r = await api('GET', '/api/fornecedores/' + FE, null, A);
   check((r.j.contatos || []).length === 2 && (r.j.etiquetas || []).length === 2, 'lido de novo: soma o vendedor novo e mantém as etiquetas', { c: r.j.contatos, e: r.j.etiquetas });
+  // catálogo antigo do "Ler o site" (com IA) tem o nome "Site <domínio>": não bloqueia nem é apagado
+  r = await api('POST', '/api/extracao/importar', { novo_fornecedor: { nome: 'Lacres Conflito', site: 'https://www.conflito.com.br' }, nome_arquivo: 'Site conflito.com.br',
+    origem: 'site', formato: 'json', produtos: [{ nome: 'Lacre antigo 1', codigo: 'LA1' }] }, A);
+  check(r.s === 201, 'catálogo do Ler o site (nome antigo)', r);
+  const FC = r.j.fornecedor_id;
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'conflito.com.br', parte: 1, total: 1, produtos: [{ nome: 'Lacre novo 9', codigo: 'LN9' }], fornecedor: { nome: 'Lacres Conflito' } }, null, { 'X-Coleta': CH });
+  check(r.s === 201 && r.j.fornecedor_id === FC && r.j.fornecedor_criado === false, 'leitura completa entra no mesmo fornecedor sem conflito com o catálogo antigo', r.j);
+  r = await api('GET', '/api/fornecedores/' + FC, null, A);
+  check(r.j.total_produtos === 2 && r.j.catalogos.length === 2, 'catálogo antigo continua e o novo soma', { t: r.j.total_produtos, c: r.j.catalogos.map(function (c) { return c.nome_arquivo; }) });
   r = await api('GET', '/api/fornecedores', null, B);
   check(r.s === 200 && r.j.total === 0, 'nada do envio aparece na outra conta', r.j && r.j.total);
   // CORS: as outras rotas continuam fechadas para sites de fora

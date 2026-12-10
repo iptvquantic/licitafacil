@@ -46,7 +46,10 @@ async function usarToken(token) {
 function dominioDe(s) {
   return String(s || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\d?\./, '').split(/[/?#:]/)[0].trim();
 }
-function nomeCatalogo(dominio) { return 'Site ' + dominio; }
+// Nome próprio (não confunde com o catálogo do "Ler o site" com IA, que se chama só "Site <domínio>")
+function nomeCatalogo(dominio) { return 'Site ' + dominio + ' (leitura completa)'; }
+// catálogos desta leitura: o nome novo ou o antigo desta mesma leitura (marcado pelo resumo "Lido do site em …")
+const SQL_CATALOGO_DA_LEITURA = "c.origem = 'site' AND (c.nome_arquivo = $3 OR (c.nome_arquivo = $4 AND c.ia_info LIKE 'Lido do site em%'))";
 
 // Fornecedor já cadastrado que é o mesmo do site: mesmo site, mesmo CNPJ ou mesmo nome
 async function acharFornecedor(executor, usuarioId, dominio, dados) {
@@ -102,8 +105,8 @@ async function receberParte(usuario, corpo) {
     const catalogoId = parseInt(corpo.catalogo_id, 10);
     if (!catalogoId) throw new ErroColeta('Falta o catálogo da parte 1.');
     const c = (await db.query(
-      "SELECT c.id FROM catalogos c JOIN fornecedores f ON f.id = c.fornecedor_id WHERE c.id = $1 AND f.usuario_id = $2 AND c.origem = 'site' AND c.nome_arquivo = $3",
-      [catalogoId, usuario.id, nomeCatalogo(dominio)])).rows[0];
+      'SELECT c.id FROM catalogos c JOIN fornecedores f ON f.id = c.fornecedor_id WHERE c.id = $1 AND f.usuario_id = $2 AND ' + SQL_CATALOGO_DA_LEITURA,
+      [catalogoId, usuario.id, nomeCatalogo(dominio), 'Site ' + dominio])).rows[0];
     if (!c) throw new ErroColeta('Catálogo do site não encontrado.', 404);
     if (!produtos.length) return { ok: true, catalogo_id: catalogoId, produtos: 0, parte: parte, total: total };
     const r = await indexacao.acrescentarProdutos({ usuarioId: usuario.id, catalogoId: catalogoId, produtos: produtos });
@@ -116,8 +119,8 @@ async function receberParte(usuario, corpo) {
   const achado = await acharFornecedor(db, usuario.id, dominio, dados);
   // lida de novo: o catálogo anterior do mesmo site é trocado pelo novo (só os criados por esta leitura)
   if (achado) {
-    const antigos = (await db.query("SELECT id FROM catalogos WHERE fornecedor_id = $1 AND origem = 'site' AND nome_arquivo = $2",
-      [achado.id, nomeCatalogo(dominio)])).rows;
+    const antigos = (await db.query('SELECT c.id FROM catalogos c WHERE c.fornecedor_id = $1 AND $2::text IS NOT NULL AND ' + SQL_CATALOGO_DA_LEITURA,
+      [achado.id, 'x', nomeCatalogo(dominio), 'Site ' + dominio])).rows;
     if (antigos.length && !corpo.substituir) {
       throw new ErroColeta('Este site já foi lido para este fornecedor.', 409, 'JA_IMPORTADO');
     }
