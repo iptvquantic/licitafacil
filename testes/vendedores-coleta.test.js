@@ -80,6 +80,12 @@ async function api(method, caminho, body, token, cab) {
   check(r.s === 201 && r.j.fornecedor_criado === false && r.j.fornecedor_id === FS, 'substituir troca o catálogo do site no mesmo fornecedor', r.j);
   r = await api('GET', '/api/fornecedores/' + FS, null, A);
   check(r.j.total_produtos === 2 && r.j.catalogos.filter(function (c3) { return c3.origem === 'site'; }).length === 1, 'fica só o catálogo novo', { total: r.j.total_produtos, cats: r.j.catalogos.length });
+  // releitura vazia (site bloqueado ou fora do ar) não apaga o catálogo nem renomeia o fornecedor
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'fiosteste.com.br', parte: 1, total: 1, substituir: true, corrigir: { nome: 'Página Bloqueada', especialidade: '' },
+    produtos: [], fornecedor: { nome: 'Página Bloqueada' } }, null, { 'X-Coleta': CH });
+  check((r.s === 200 || r.s === 201) && r.j.mantido === true && r.j.produtos === 0, 'releitura vazia mantém o catálogo anterior', r.j);
+  r = await api('GET', '/api/fornecedores/' + FS, null, A);
+  check(r.j.total_produtos === 2 && r.j.nome === 'Fios Teste', 'produtos e nome continuam depois da releitura vazia', { t: r.j.total_produtos, n: r.j.nome });
   r = await api('POST', '/api/coleta/enviar', { dominio: 'semprodutos.com.br', parte: 1, total: 1, produtos: [], fornecedor: { nome: 'Empresa Sem Loja', telefone: '(11) 4444-5555' } }, null, { 'X-Coleta': CH });
   check(r.s === 201 && r.j.fornecedor_criado === true && r.j.catalogo_id === null, 'site sem produtos: cadastra só o fornecedor', r.j);
   r = await api('POST', '/api/coleta/enviar', { dominio: 'etiquetado.com.br', parte: 1, total: 1, etiquetas: ['Placa de isopor', 'placa de isopor', 'EPI, luvas e usinagem'],

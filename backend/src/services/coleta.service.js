@@ -171,6 +171,11 @@ async function receberParte(usuario, corpo) {
       if (antigos.length && !corpo.substituir) {
         throw new ErroColeta('Este site já foi lido para este fornecedor.', 409, 'JA_IMPORTADO');
       }
+      // releitura vazia (site fora do ar, bloqueado ou mudou): não apaga o catálogo anterior nem mexe no fornecedor
+      if (!produtos.length && total === 1) {
+        return { ok: true, fornecedor_id: achado.id, fornecedor_criado: false, catalogo_id: null, produtos: 0, repetidos: 0, mantido: true,
+          motivo: antigos.length ? 'leitura vazia: o catálogo anterior foi mantido' : 'leitura vazia' };
+      }
       for (const a of antigos) await db.query('DELETE FROM catalogos WHERE id = $1 AND fornecedor_id = $2', [a.id, achado.id]);
       corrigidos = await corrigirFornecedor(achado.id, dominio, corpo.corrigir);
     }

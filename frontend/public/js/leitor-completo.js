@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.7';
+  var VERSAO = '2.11';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -329,7 +329,7 @@
         var nivel = 0;
         var maior = 0;
         Object.keys(cont).forEach(function (k) { if (cont[k] > maior || (cont[k] === maior && +k < nivel)) { maior = cont[k]; nivel = +k; } });
-        if (maior < 3) return;
+        if (maior < 2) return;
         var titulo = '';
         cand.some(function (c) { if (c.n < nivel && !RE_GENERICO.test(c.t)) { titulo = c.t; return true; } return false; });
         var vistos = {};
@@ -458,6 +458,21 @@
     if (texto && R.empresa.textos.length < 25) R.empresa.textos.push({ url: url, texto: curto(texto, 6000) });
   }
 
+  function paginaDeProdutoPeloEndereco(doc, url, titulo, me) {
+    try {
+      if (/article|blog/i.test(me['og:type'] || '') || doc.querySelector('article time[datetime],.post-meta,.entry-meta,.blog-post,[class*="post-date"]')) return false;
+      var caminho = new URL(url).pathname.replace(/\/+$/, '');
+      // endereço típico de página de um produto (/produto/x, /produtos-detalhes/x, /product/x, /p/x, /item/x) com poucos links de cartão
+      if (/\/(produtos?[-_]detalhes?|detalhes?[-_](do[-_])?produto|ficha[-_]tecnica|ficha)\/[^/]{3,}$/i.test(caminho)) return true;
+      if (/\/(produto|product|p|item)\/[^/]{3,}$/i.test(caminho) &&
+        doc.querySelectorAll('a[href*="/produto/"],a[href*="/product/"],a[href*="/p/"],a[href*="/item/"]').length < 150) return true;
+      var seg = chaveTexto(decodeURIComponentSeguro(caminho.split('/').pop() || '').replace(/\.html?$/i, '')).replace(/ /g, '-');
+      var tit = chaveTexto(titulo).replace(/ /g, '-');
+      if (seg.split('-').length < 4 || tit.split('-').length < 2 || tit.length < 8 || seg.indexOf(tit.slice(0, 40)) !== 0) return false;
+      var compra = doc.querySelector('input[type="number"],[name*="quant" i],[class*="quantidade"],[class*="qty"],[class*="comprar"],[class*="add-to-cart"],[class*="addtocart"],[class*="orcamento"],[class*="cotacao"],[class*="buy"]');
+      return !!compra || /\d{3,}/.test(seg) || /\b(c[oó]d(igo)?|sku|ref(er[eê]ncia)?)\b\s*[:.]?\s*[a-z0-9-]{3,}/i.test(textoDe(doc.body || doc.documentElement, 4000));
+    } catch (e) { return false; }
+  }
   function lerPagina(doc, url, html, viaSpa) {
     var nos = nosLd(doc);
     var prodLd = nos.filter(function (n) { var t = tiposLd(n); return t.indexOf('product') >= 0 || t.indexOf('productgroup') >= 0 || t.indexOf('individualproduct') >= 0 || t.indexOf('productmodel') >= 0; });
@@ -472,6 +487,8 @@
     var produtoProvavel = prodLd.length > 0 || micro.length > 0 || /product/i.test(me['og:type'] || '') ||
       !!doc.querySelector('.product_meta,.single-product,[class*="product-detail"],[class*="produto-detalhe"],[id*="product-detail"],[class*="detalhe-produto"],[class*="ficha-tecnica"],[itemprop="sku"],form.cart,[data-product-id],#produto,.produto-detalhe,.pagina-produto,' +
       '[class*="product-page"],[class*="page-product"],[class*="product-single"],[class*="produto-single"],[class*="produto-interna"],.product-info-main,[class*="catalog-product-view"],[class*="primary-img-product"]');
+    // loja sem dados estruturados: endereço da página = nome do produto + código/medida (ex.: /colete-refletivo-verde-tam-g-108023-1)
+    if (!produtoProvavel && h1 && !viaSpa) produtoProvavel = paginaDeProdutoPeloEndereco(doc, url, textoDe(h1, 300), me);
     var muitas = R.paginas.length > 2000;
     var texto = textoDe(limpoEl, produtoProvavel ? (muitas ? 4000 : 12000) : (muitas ? 1500 : 5000));
     var links = linksDe(doc, url);
@@ -767,7 +784,7 @@
     });
   }
   function lerUma(item) {
-    return pedir(item.url, { tempo: 30000 }).then(function (r) {
+    return (CFG.pausaMs ? dormir(CFG.pausaMs) : Promise.resolve()).then(function () { return pedir(item.url, { tempo: 30000 }); }).then(function (r) {
       // site pediu calma (429/503): diminui o ritmo, espera e tenta a mesma página de novo
       if ((r.status === 429 || r.status === 503) && (item.tentativas || 0) < 4) {
         X.limitado = (X.limitado || 0) + 1;
@@ -1142,20 +1159,21 @@
         var ehLinha = RE_PRODUTO.test(caminho) || menuProduto[k];
         if (!ehLinha || RE_CONTATO.test(caminho) || RE_FORA.test(caminho)) return;
         var nome = nomeLimpo(p.h1 || (p.meta && p.meta['og:title']) || String(p.titulo || '').split(/\s[|\-–—]\s/)[0]);
-        if (!nome || nome.length < 3 || RE_GENERICO.test(nome)) return;
-        var lin = textoUtil(p, comuns, nome);
-        var desc = descricaoDe(lin);
-        var tab = lerTabelas(p);
-        if (desc.length < 30 && !Object.keys(tab.atributos).length && !tab.variantes.length) return; // página vazia ou só lista
-        usadas[k] = 1;
-        var base = { nome: nome, codigo: codigoDe(lin), categoria: categoriaDaTrilha(p.trilha, nome) || menuProduto[k] || '', descricao: desc, atributos: tab.atributos, url: p.url };
-        // página que lista várias linhas em seções/cartões (título + texto): uma por produto
+        var nomeGenerico = !nome || nome.length < 3 || RE_GENERICO.test(nome);
+        // página que lista várias linhas em seções/cartões (título + texto, ou só o título): uma por produto
         var blocos = (p.blocos || []).filter(function (b) {
           return b.t && b.t.length <= 120 && !RE_GENERICO.test(b.t) && !RE_BLOCO_GENERICO.test(b.t) && !/[?:]$/.test(b.t) && !comuns[b.t.toLowerCase()];
         });
+        if (nomeGenerico && blocos.length < 3) return; // "Produtos", "Nossas linhas"… só valem pela lista de linhas
+        var lin = textoUtil(p, comuns, nome);
+        var desc = descricaoDe(lin);
+        var tab = lerTabelas(p);
+        if (desc.length < 30 && !Object.keys(tab.atributos).length && !tab.variantes.length && blocos.length < 3) return; // página vazia ou só lista
+        usadas[k] = 1;
+        var base = { nome: nome, codigo: codigoDe(lin), categoria: categoriaDaTrilha(p.trilha, nome) || menuProduto[k] || '', descricao: desc, atributos: tab.atributos, url: p.url };
         if (blocos.length >= 3) {
           blocos.forEach(function (b) {
-            add(montarProduto({ nome: nomeLimpo(b.t), codigo: codigoDe(String(b.x || '').split('\n')), categoria: nome, descricao: descricaoDe(String(b.x || '').split('\n')), url: p.url }));
+            add(montarProduto({ nome: nomeLimpo(b.t), codigo: codigoDe(String(b.x || '').split('\n')), categoria: nomeGenerico ? '' : nome, descricao: descricaoDe(String(b.x || '').split('\n')), url: p.url }));
             fontes.blocos = (fontes.blocos || 0) + 1;
           });
         } else if (tab.variantes.length >= 2) {
@@ -1166,7 +1184,7 @@
         fontes.paginas_linha++;
       });
       // site de uma página só: os itens da seção "Produtos" da página inicial
-      if (produtos.length < 5 && (R.secoes || []).length >= 3) {
+      if (produtos.length < 5 && (R.secoes || []).length >= 2) {
         R.secoes.forEach(function (it) {
           var nomeIt = nomeLimpo(it.nome);
           if (!nomeIt || nomeIt.length < 2) return;
@@ -1267,6 +1285,12 @@
     var relatorio = relatorioDe(R, org);
     X.organizado = { produtos: org.produtos.length, fontes: org.fontes, fornecedor: forn.nome };
     var api = String(cfg.api || 'https://licitafacil-one.vercel.app').replace(/\/$/, '');
+    // releitura vazia (site bloqueado, fora do ar ou "atividade suspeita"): não troca nada na conta
+    if (!org.produtos.length && cfg.substituir) {
+      X.envio = { erro: 'a leitura não achou produtos (site bloqueado ou fora do ar?); nada foi trocado na sua conta.', code: 'VAZIA', parte: 0, total: 0 };
+      X.fase = 'nada enviado';
+      return X.envio;
+    }
     var tam = cfg.porParte || 1200;
     var partes = [];
     for (var i = 0; i < org.produtos.length; i += tam) partes.push(org.produtos.slice(i, i + tam));
