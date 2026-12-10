@@ -816,7 +816,7 @@ function perguntarIA() {
 // ─── Fornecedores ───────────────────────────────────────────────────
 function carregarFornecedores() {
   if (!ESTADO.fornecedoresCarregados) html('lista-fornecedores', carregando('Carregando fornecedores…'));
-  return apiGet('/api/fornecedores?por_pagina=200').then(function (r) {
+  return apiGet('/api/fornecedores?por_pagina=1000').then(function (r) {
     ESTADO.fornecedores = r.fornecedores || [];
     ESTADO.fornecedoresCarregados = true;
     renderFornecedores();
@@ -1155,8 +1155,9 @@ function carregarProdutos() {
   return apiGet('/api/fornecedores/' + f.id + '/produtos').then(function (r) {
     if (!ESTADO.fornecedor || ESTADO.fornecedor.id !== f.id) return;
     ESTADO.produtos = (r.produtos || []).map(prepararProduto);
+    ESTADO.produtosTotal = Math.max(r.total || 0, ESTADO.produtos.length);
     ESTADO.produtosLimite = 200;
-    $('badge-produtos').textContent = numero(ESTADO.produtos.length);
+    $('badge-produtos').textContent = numero(ESTADO.produtosTotal);
     renderProdutos();
   }).catch(function (err) {
     mostrar('produtos-conteudo', false);
@@ -1202,8 +1203,10 @@ function renderProdutos() {
   var lista = ESTADO.produtosFiltrados;
   var re = criarDestaque(valor('filtro-produtos'));
   var visiveis = lista.slice(0, ESTADO.produtosLimite);
-  $('contagem-produtos').textContent = termos.length ? numero(lista.length) + ' de ' + numero(ESTADO.produtos.length) + ' produtos'
-    : numero(ESTADO.produtos.length) + ' ' + plural(ESTADO.produtos.length, 'produto', 'produtos');
+  var cortados = (ESTADO.produtosTotal || 0) > ESTADO.produtos.length;
+  $('contagem-produtos').textContent = (termos.length ? numero(lista.length) + ' de ' + numero(ESTADO.produtos.length) + ' produtos'
+    : numero(ESTADO.produtos.length) + ' ' + plural(ESTADO.produtos.length, 'produto', 'produtos')) +
+    (cortados ? ' (a lista mostra os primeiros ' + numero(ESTADO.produtos.length) + ' de ' + numero(ESTADO.produtosTotal) + '; a Busca acha todos)' : '');
   if (!lista.length) {
     html('tbody-produtos', '<tr><td colspan="9">' + caixaVazia(ICONES.busca, 'Nenhum produto com esse filtro', 'Tente só a medida, o código ou parte do nome.') + '</td></tr>');
     html('cards-produtos', caixaVazia(ICONES.busca, 'Nenhum produto com esse filtro', 'Tente só a medida, o código ou parte do nome.'));
@@ -1332,8 +1335,8 @@ function salvarProdutoManual(e, outro) {
     var prod = prepararProduto(r.produto);
     var i = -1;
     for (var k = 0; k < ESTADO.produtos.length; k++) if (String(ESTADO.produtos[k].id) === String(prod.id)) { i = k; break; }
-    if (i >= 0) ESTADO.produtos[i] = prod; else ESTADO.produtos.unshift(prod);
-    $('badge-produtos').textContent = numero(ESTADO.produtos.length);
+    if (i >= 0) ESTADO.produtos[i] = prod; else { ESTADO.produtos.unshift(prod); ESTADO.produtosTotal = (ESTADO.produtosTotal || 0) + 1; }
+    $('badge-produtos').textContent = numero(Math.max(ESTADO.produtosTotal || 0, ESTADO.produtos.length));
     renderProdutos();
     carregarStats();
     if (outro) {
@@ -1359,7 +1362,8 @@ function pedirExclusaoProduto(pid) {
   confirmar('Excluir produto', 'Excluir “' + p.nome + '”? Ele deixa de aparecer na busca.', 'Excluir produto', function () {
     return apiDelete('/api/fornecedores/' + f.id + '/produtos/' + pid).then(function () {
       ESTADO.produtos = ESTADO.produtos.filter(function (x) { return String(x.id) !== String(pid); });
-      $('badge-produtos').textContent = numero(ESTADO.produtos.length);
+      ESTADO.produtosTotal = Math.max(ESTADO.produtos.length, (ESTADO.produtosTotal || 0) - 1);
+      $('badge-produtos').textContent = numero(ESTADO.produtosTotal);
       renderProdutos();
       carregarStats();
       carregarDetalhe(f.id, { silencioso: true });
@@ -1849,7 +1853,7 @@ function aoEventoImportacao(imp, ev) {
 // Depois da leitura: junta os dados do fornecedor e confere com os já cadastrados
 function prepararRevisao(imp) {
   var res = imp.resultado;
-  var lista = imp.fornecedorId ? Promise.resolve() : (ESTADO.fornecedoresCarregados ? Promise.resolve() : apiGet('/api/fornecedores?por_pagina=200').then(function (r) {
+  var lista = imp.fornecedorId ? Promise.resolve() : (ESTADO.fornecedoresCarregados ? Promise.resolve() : apiGet('/api/fornecedores?por_pagina=1000').then(function (r) {
     ESTADO.fornecedores = r.fornecedores || [];
     ESTADO.fornecedoresCarregados = true;
   }).catch(function () { /* a lista é opcional */ }));
@@ -2766,7 +2770,7 @@ window.addEventListener('error', function (ev) {
 });
 
 // ─── Versão nova publicada: avisa para atualizar (a tela aberta há horas continua com o código antigo) ───
-var VERSAO_APP = '3.8.3'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
+var VERSAO_APP = '3.8.4'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
 function compararVersao(a, b) {
   var x = String(a || '0').split('.'), y = String(b || '0').split('.');
   for (var i = 0; i < 3; i++) {

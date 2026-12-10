@@ -45,10 +45,13 @@ async function api(method, path, body, token) {
   const C = r.j.catalogo_id;
   r = await api('GET', '/api/fornecedores/' + F + '/produtos', null, A);
   check(r.s === 200 && r.j.total === 3 && r.j.produtos[0].nome.indexOf('Cabo PP') === 0, 'lista produtos estruturados', r.j);
+  check(r.j.limite === 20000, 'lista de produtos informa o limite (catálogos de site inteiro)', r.j.limite);
   r = await api('GET', '/api/fornecedores/' + F, null, A);
   check(r.j.total_produtos === 3 && r.j.catalogos[0].total_produtos === 3 && r.j.catalogos[0].nome_arquivo === 'Catálogo Flex.pdf', 'detalhe mostra catálogo e produtos', r.j.catalogos);
   r = await api('GET', '/api/fornecedores', null, A);
   check(r.j.fornecedores[0].total_produtos === 3, 'lista de fornecedores com total_produtos', r.j.fornecedores[0]);
+  r = await api('GET', '/api/fornecedores?por_pagina=1000', null, A);
+  check(r.s === 200 && r.j.por_pagina === 1000, 'lista de fornecedores aceita até 1000 por página', r.j.por_pagina);
 
   console.log('3) busca técnica');
   const casos = [

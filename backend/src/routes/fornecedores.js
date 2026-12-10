@@ -74,7 +74,7 @@ router.get('/', async (req, res) => {
   try {
     const busca = limpar(req.query.busca, 100);
     const pagina = Math.max(1, parseInt(req.query.pagina, 10) || 1);
-    const porPagina = Math.min(200, Math.max(1, parseInt(req.query.por_pagina, 10) || 100));
+    const porPagina = Math.min(1000, Math.max(1, parseInt(req.query.por_pagina, 10) || 100));
     const params = [req.usuario.id];
     let where = 'WHERE f.usuario_id = $1 AND f.ativo = 1';
     if (busca) {
@@ -160,13 +160,18 @@ router.get('/:id/produtos', async (req, res) => {
   try {
     const f = await query('SELECT id FROM fornecedores WHERE id = $1 AND usuario_id = $2 AND ativo = 1', [req.params.id, req.usuario.id]);
     if (!f.rows.length) return res.status(404).json({ error: 'Fornecedor não encontrado' });
-    const r = await query(
-      'SELECT p.id, p.catalogo_id, p.ordem, p.nome, p.codigo, p.marca, p.categoria, p.descricao, p.bitola, p.tensao, p.material,' +
-      ' p.isolamento, p.cobertura, p.temperatura, p.aplicacao, p.norma, p.certificacoes, p.preco, p.unidade, p.atributos, p.origem,' +
-      ' c.nome_arquivo FROM produtos p LEFT JOIN catalogos c ON c.id = p.catalogo_id' +
-      ' WHERE p.fornecedor_id = $1 AND p.usuario_id = $2 ORDER BY p.catalogo_id DESC, p.ordem ASC LIMIT 10000',
-      [req.params.id, req.usuario.id]);
-    res.json({ produtos: r.rows, total: r.rows.length });
+    // catálogos de site inteiro passam de 10 mil produtos: a tela recebe até 20 mil e sabe o total
+    const LIMITE_PRODUTOS = 20000;
+    const [r, t] = await Promise.all([
+      query(
+        'SELECT p.id, p.catalogo_id, p.ordem, p.nome, p.codigo, p.marca, p.categoria, p.descricao, p.bitola, p.tensao, p.material,' +
+        ' p.isolamento, p.cobertura, p.temperatura, p.aplicacao, p.norma, p.certificacoes, p.preco, p.unidade, p.atributos, p.origem,' +
+        ' c.nome_arquivo FROM produtos p LEFT JOIN catalogos c ON c.id = p.catalogo_id' +
+        ' WHERE p.fornecedor_id = $1 AND p.usuario_id = $2 ORDER BY p.catalogo_id DESC, p.ordem ASC LIMIT ' + LIMITE_PRODUTOS,
+        [req.params.id, req.usuario.id]),
+      query('SELECT count(*)::int AS total FROM produtos WHERE fornecedor_id = $1 AND usuario_id = $2', [req.params.id, req.usuario.id])
+    ]);
+    res.json({ produtos: r.rows, total: Math.max(t.rows[0].total, r.rows.length), limite: LIMITE_PRODUTOS });
   } catch (err) {
     console.error('Erro ao listar produtos:', err.message);
     res.status(500).json({ error: 'Erro ao carregar os produtos' });
