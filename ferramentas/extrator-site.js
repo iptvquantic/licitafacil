@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.8';
+  var VERSAO = '2.9';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -458,6 +458,16 @@
     if (texto && R.empresa.textos.length < 25) R.empresa.textos.push({ url: url, texto: curto(texto, 6000) });
   }
 
+  function paginaDeProdutoPeloEndereco(doc, url, titulo, me) {
+    try {
+      if (/article|blog/i.test(me['og:type'] || '') || doc.querySelector('article time[datetime],.post-meta,.entry-meta,.blog-post,[class*="post-date"]')) return false;
+      var seg = chaveTexto(decodeURIComponentSeguro(new URL(url).pathname.replace(/\/+$/, '').split('/').pop() || '').replace(/\.html?$/i, '')).replace(/ /g, '-');
+      var tit = chaveTexto(titulo).replace(/ /g, '-');
+      if (seg.split('-').length < 4 || tit.split('-').length < 2 || tit.length < 8 || seg.indexOf(tit.slice(0, 40)) !== 0) return false;
+      var compra = doc.querySelector('input[type="number"],[name*="quant" i],[class*="quantidade"],[class*="qty"],[class*="comprar"],[class*="add-to-cart"],[class*="addtocart"],[class*="orcamento"],[class*="cotacao"],[class*="buy"]');
+      return !!compra || /\d{3,}/.test(seg) || /\b(c[oó]d(igo)?|sku|ref(er[eê]ncia)?)\b\s*[:.]?\s*[a-z0-9-]{3,}/i.test(textoDe(doc.body || doc.documentElement, 4000));
+    } catch (e) { return false; }
+  }
   function lerPagina(doc, url, html, viaSpa) {
     var nos = nosLd(doc);
     var prodLd = nos.filter(function (n) { var t = tiposLd(n); return t.indexOf('product') >= 0 || t.indexOf('productgroup') >= 0 || t.indexOf('individualproduct') >= 0 || t.indexOf('productmodel') >= 0; });
@@ -472,6 +482,8 @@
     var produtoProvavel = prodLd.length > 0 || micro.length > 0 || /product/i.test(me['og:type'] || '') ||
       !!doc.querySelector('.product_meta,.single-product,[class*="product-detail"],[class*="produto-detalhe"],[id*="product-detail"],[class*="detalhe-produto"],[class*="ficha-tecnica"],[itemprop="sku"],form.cart,[data-product-id],#produto,.produto-detalhe,.pagina-produto,' +
       '[class*="product-page"],[class*="page-product"],[class*="product-single"],[class*="produto-single"],[class*="produto-interna"],.product-info-main,[class*="catalog-product-view"],[class*="primary-img-product"]');
+    // loja sem dados estruturados: endereço da página = nome do produto + código/medida (ex.: /colete-refletivo-verde-tam-g-108023-1)
+    if (!produtoProvavel && h1 && !viaSpa) produtoProvavel = paginaDeProdutoPeloEndereco(doc, url, textoDe(h1, 300), me);
     var muitas = R.paginas.length > 2000;
     var texto = textoDe(limpoEl, produtoProvavel ? (muitas ? 4000 : 12000) : (muitas ? 1500 : 5000));
     var links = linksDe(doc, url);
