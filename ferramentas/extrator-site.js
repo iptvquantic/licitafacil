@@ -10,7 +10,7 @@
   'use strict';
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: true, maxApi: 30000, spa: true }, window.__lfCfg || {});
-  var VERSAO = '1.3';
+  var VERSAO = '1.4';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -667,6 +667,15 @@
   }
   function lerUma(item) {
     return pedir(item.url, { tempo: 30000 }).then(function (r) {
+      // site pediu calma (429/503): diminui o ritmo, espera e tenta a mesma página de novo
+      if ((r.status === 429 || r.status === 503) && (item.tentativas || 0) < 4) {
+        X.limitado = (X.limitado || 0) + 1;
+        CFG.paralelo = Math.max(1, Math.floor(CFG.paralelo / 2));
+        item.tentativas = (item.tentativas || 0) + 1;
+        filas[0].unshift(item);
+        X.naFila++;
+        return dormir(6000 * item.tentativas);
+      }
       X.lidas++;
       if (!r.ok || !r.texto) { X.falhas++; if (r.status && r.status !== 404) log(r.status + ' ' + item.url); return; }
       if (r.url) {
@@ -775,7 +784,7 @@
   }
   X.recuperar = function () { return recuperar().then(function (r) { if (r) { X.resultado = r; X.rodando = false; X.fase = 'recuperado'; return baixar(); } return 'nada guardado'; }); };
   X.estado = function () {
-    return [BASE, X.fase, 'lidas ' + X.lidas, 'fila ' + X.naFila, 'api ' + X.produtosApi, 'produto(pág) ' + X.paginasProduto, 'falhas ' + X.falhas,
+    return [BASE, X.fase, 'lidas ' + X.lidas, 'fila ' + X.naFila, 'api ' + X.produtosApi, 'produto(pág) ' + X.paginasProduto, 'falhas ' + X.falhas + (X.limitado ? ' (429: ' + X.limitado + ')' : ''),
       Math.round(agora() / 1000) + 's', X.baixado ? 'baixado ' + X.baixado : (X.rodando ? 'rodando' : 'pronto')].join(' · ');
   };
 
