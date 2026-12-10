@@ -1,0 +1,1 @@
+Arquivos cifrados temporários (AES-256-GCM). Apagados depois da importação.
