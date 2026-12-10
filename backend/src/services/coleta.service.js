@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const db = require('../utils/db');
 const extrator = require('./extrator.service');
 const indexacao = require('./indexacao.service');
+const etiquetas = require('./etiquetas.service');
 const { statusAcesso, ehAdmin } = require('../middleware/auth');
 
 const HORAS_TOKEN = 12;
@@ -68,6 +69,25 @@ async function acharFornecedor(executor, usuarioId, dominio, dados) {
   return null;
 }
 
+// Etiquetas pelo nome (como no WhatsApp Business): usa a que já existe com o mesmo nome ou cria; só soma, nunca tira
+async function etiquetarPorNome(usuarioId, fornecedorId, nomes) {
+  const lista = (Array.isArray(nomes) ? nomes : []).map(etiquetas.limparNome).filter(Boolean).slice(0, 10);
+  if (!lista.length || !fornecedorId) return [];
+  const ids = [];
+  for (const nome of lista) {
+    let e = (await db.query('SELECT id FROM etiquetas WHERE usuario_id = $1 AND lower(nome) = lower($2) LIMIT 1', [usuarioId, nome])).rows[0];
+    if (!e) {
+      try { e = await etiquetas.criar(usuarioId, { nome: nome }); } catch (err) {
+        e = (await db.query('SELECT id FROM etiquetas WHERE usuario_id = $1 AND lower(nome) = lower($2) LIMIT 1', [usuarioId, nome])).rows[0];
+        if (!e) continue; // limite de etiquetas: segue sem esta
+      }
+    }
+    ids.push(e.id);
+  }
+  if (!ids.length) return [];
+  return etiquetas.definirDoFornecedor(usuarioId, fornecedorId, ids, { modo: 'acrescentar' });
+}
+
 // Recebe uma parte da leitura do site. Parte 1: acha (ou cria) o fornecedor e cria o catálogo "Site <domínio>".
 // Partes seguintes: acrescentam produtos ao mesmo catálogo.
 async function receberParte(usuario, corpo) {
@@ -107,6 +127,7 @@ async function receberParte(usuario, corpo) {
     // site sem produtos identificados: cadastra (ou completa) só o fornecedor, sem catálogo vazio
     if (achado) {
       const campos = await indexacao.completarFornecedor(db, achado.id, dados);
+      await etiquetarPorNome(usuario.id, achado.id, corpo.etiquetas);
       return { ok: true, fornecedor_id: achado.id, fornecedor_criado: false, catalogo_id: null, produtos: 0, fornecedor_atualizado: campos, motivo: achado.motivo };
     }
     if (!dados.nome) throw new ErroColeta('Sem nome do fornecedor.');
@@ -116,6 +137,7 @@ async function receberParte(usuario, corpo) {
       [usuario.id, String(dados.nome).slice(0, 255), dados.telefone || null, dados.whatsapp || null, indexacao.waLink(dados.whatsapp),
         dados.email || null, dados.cnpj || null, dados.site || null, dados.endereco || null, dados.especialidade || null,
         JSON.stringify(dados.contatos || [])]);
+    await etiquetarPorNome(usuario.id, novo.rows[0].id, corpo.etiquetas);
     return { ok: true, fornecedor_id: novo.rows[0].id, fornecedor_criado: true, catalogo_id: null, produtos: 0 };
   }
   const out = await indexacao.importarCatalogo({
@@ -134,6 +156,7 @@ async function receberParte(usuario, corpo) {
     formato: 'json'
   });
   if (relatorio) await db.query('UPDATE catalogos SET ia_info = $1 WHERE id = $2', [relatorio, out.catalogo_id]).catch(function () {});
+  await etiquetarPorNome(usuario.id, out.fornecedor_id, corpo.etiquetas);
   return Object.assign({ ok: true, parte: 1, total: total, motivo: achado ? achado.motivo : null }, out);
 }
 

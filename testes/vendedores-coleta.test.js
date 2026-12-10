@@ -82,6 +82,20 @@ async function api(method, caminho, body, token, cab) {
   check(r.j.total_produtos === 2 && r.j.catalogos.filter(function (c3) { return c3.origem === 'site'; }).length === 1, 'fica só o catálogo novo', { total: r.j.total_produtos, cats: r.j.catalogos.length });
   r = await api('POST', '/api/coleta/enviar', { dominio: 'semprodutos.com.br', parte: 1, total: 1, produtos: [], fornecedor: { nome: 'Empresa Sem Loja', telefone: '(11) 4444-5555' } }, null, { 'X-Coleta': CH });
   check(r.s === 201 && r.j.fornecedor_criado === true && r.j.catalogo_id === null, 'site sem produtos: cadastra só o fornecedor', r.j);
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'etiquetado.com.br', parte: 1, total: 1, etiquetas: ['Placa de isopor', 'placa de isopor', 'EPI, luvas e usinagem'],
+    produtos: [{ nome: 'Placa EPS 20mm', codigo: 'EPS20' }], fornecedor: { nome: 'Isopor Teste', contatos: [{ nome: 'Rep', whatsapp: '(21) 96532-5389' }] } }, null, { 'X-Coleta': CH });
+  check(r.s === 201 && r.j.fornecedor_criado, 'envio com etiquetas e vendedor', r.j);
+  const FE = r.j.fornecedor_id;
+  r = await api('GET', '/api/fornecedores/' + FE, null, A);
+  check((r.j.contatos || []).length === 1 && r.j.contatos[0].whatsapp === '(21) 96532-5389', 'vendedor da lista entra no fornecedor', r.j.contatos);
+  r = await api('GET', '/api/etiquetas', null, A);
+  const nomesEt = (r.j.etiquetas || []).map(function (e) { return e.nome; });
+  check(nomesEt.indexOf('Placa de isopor') >= 0 && nomesEt.indexOf('EPI, luvas e usinagem') >= 0 && nomesEt.filter(function (n) { return /placa de isopor/i.test(n); }).length === 1,
+    'cria as etiquetas pelo nome, sem repetir', nomesEt);
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'etiquetado.com.br', parte: 1, total: 1, substituir: true, etiquetas: ['Placa de isopor'],
+    produtos: [{ nome: 'Placa EPS 30mm', codigo: 'EPS30' }], fornecedor: { nome: 'Isopor Teste', contatos: [{ nome: 'Outro', whatsapp: '(21) 97777-1111' }] } }, null, { 'X-Coleta': CH });
+  r = await api('GET', '/api/fornecedores/' + FE, null, A);
+  check((r.j.contatos || []).length === 2 && (r.j.etiquetas || []).length === 2, 'lido de novo: soma o vendedor novo e mantém as etiquetas', { c: r.j.contatos, e: r.j.etiquetas });
   r = await api('GET', '/api/fornecedores', null, B);
   check(r.s === 200 && r.j.total === 0, 'nada do envio aparece na outra conta', r.j && r.j.total);
   // CORS: as outras rotas continuam fechadas para sites de fora
