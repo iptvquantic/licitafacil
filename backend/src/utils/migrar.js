@@ -42,6 +42,11 @@ const PASSOS = [
     fornecedor_id INTEGER NOT NULL REFERENCES fornecedores(id) ON DELETE CASCADE,
     etiqueta_id INTEGER NOT NULL REFERENCES etiquetas(id) ON DELETE CASCADE,
     criado_em TIMESTAMP DEFAULT NOW(), PRIMARY KEY (fornecedor_id, etiqueta_id))`],
+  // v3.8: chave temporária para a leitura completa do site enviar os produtos direto para a conta (só envio, nada mais)
+  ['coleta_tokens', `CREATE TABLE IF NOT EXISTS coleta_tokens (
+    id SERIAL PRIMARY KEY, usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) UNIQUE NOT NULL, expira_em TIMESTAMP NOT NULL, usos INTEGER DEFAULT 0, max_usos INTEGER DEFAULT 600,
+    criado_em TIMESTAMP DEFAULT NOW())`],
   ['catalogos.origem', `ALTER TABLE catalogos ADD COLUMN IF NOT EXISTS origem VARCHAR(30)`],
   ['catalogos.total_produtos', `ALTER TABLE catalogos ADD COLUMN IF NOT EXISTS total_produtos INTEGER DEFAULT 0`],
   ['catalogos.formato', `ALTER TABLE catalogos ADD COLUMN IF NOT EXISTS formato VARCHAR(30)`],
@@ -51,6 +56,8 @@ const PASSOS = [
   ['fornecedores.cnpj', `ALTER TABLE fornecedores ADD COLUMN IF NOT EXISTS cnpj VARCHAR(20)`],
   ['fornecedores.site', `ALTER TABLE fornecedores ADD COLUMN IF NOT EXISTS site VARCHAR(255)`],
   ['fornecedores.endereco', `ALTER TABLE fornecedores ADD COLUMN IF NOT EXISTS endereco TEXT`],
+  // v3.8: vários vendedores/representantes por fornecedor (nome, cargo, WhatsApp, telefone, e-mail)
+  ['fornecedores.contatos', `ALTER TABLE fornecedores ADD COLUMN IF NOT EXISTS contatos JSONB DEFAULT '[]'::jsonb`],
   ['idx_fornecedores_usuario', `CREATE INDEX IF NOT EXISTS idx_fornecedores_usuario ON fornecedores(usuario_id)`],
   ['idx_catalogos_fornecedor', `CREATE INDEX IF NOT EXISTS idx_catalogos_fornecedor ON catalogos(fornecedor_id)`],
   ['idx_chunks_catalogo', `CREATE INDEX IF NOT EXISTS idx_chunks_catalogo ON chunks(catalogo_id)`],
@@ -63,7 +70,7 @@ const PASSOS = [
   ['idx_fornecedor_etiquetas_etiqueta', `CREATE INDEX IF NOT EXISTS idx_fornecedor_etiquetas_etiqueta ON fornecedor_etiquetas(etiqueta_id)`]
 ];
 
-const TABELAS_PROTEGIDAS = ['usuarios', 'fornecedores', 'catalogos', 'chunks', 'produtos', 'pagamentos', 'etiquetas', 'fornecedor_etiquetas'];
+const TABELAS_PROTEGIDAS = ['usuarios', 'fornecedores', 'catalogos', 'chunks', 'produtos', 'pagamentos', 'etiquetas', 'fornecedor_etiquetas', 'coleta_tokens'];
 
 // Liga RLS (sem policies) para fechar a Data API do Supabase. O backend usa o dono das tabelas, que não é afetado.
 // Segurança extra: só liga se o usuário atual for dono/bypass e confere a contagem antes e depois.
@@ -129,7 +136,10 @@ function migrar() {
         " AND to_regclass('public.idx_pagamentos_status') IS NOT NULL" +
         // v3.7: etiquetas (sem esta conferência o atalho pulava a criação das tabelas novas em bancos já migrados)
         " AND to_regclass('public.fornecedor_etiquetas') IS NOT NULL AND to_regclass('public.idx_fornecedor_etiquetas_etiqueta') IS NOT NULL" +
-        " AND to_regclass('public.idx_etiquetas_usuario_nome') IS NOT NULL AS pronto");
+        " AND to_regclass('public.idx_etiquetas_usuario_nome') IS NOT NULL" +
+        // v3.8: vendedores do fornecedor
+        " AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'fornecedores' AND column_name = 'contatos')" +
+        " AND to_regclass('public.coleta_tokens') IS NOT NULL AS pronto");
       pronto = !!(r.rows[0] && r.rows[0].pronto);
     } catch (_) { pronto = false; }
     if (!pronto) {

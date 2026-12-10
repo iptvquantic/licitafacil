@@ -511,7 +511,8 @@ async function perguntarIA(consulta, usuarioId, fornecedorId) {
 // ─── Extração de catálogos ──────────────────────────────────────────────────
 // Formato compacto: cada tabela vem UMA vez (colunas + linhas) e o sistema transforma cada linha em produto.
 // Assim a resposta fica 3 a 5 vezes menor que um objeto por produto: mais rápida e sem estourar o limite.
-const FORMATO_JSON = '{"fornecedor":{"nome":"","cnpj":"","telefone":"","whatsapp":"","email":"","site":"","endereco":"","especialidade":""},' +
+const FORMATO_JSON = '{"fornecedor":{"nome":"","cnpj":"","telefone":"","whatsapp":"","email":"","site":"","endereco":"","especialidade":"",' +
+  '"contatos":[{"nome":"","cargo":"","whatsapp":"","telefone":"","email":""}]},' +
   '"tabelas":[{"produto":"nome da linha/família, ex.: Cabo Flexível 750V","categoria":"","comum":{"marca":"","descricao":"","tensao":"","material":"",' +
   '"isolamento":"","cobertura":"","temperatura":"","aplicacao":"","norma":"","certificacoes":"","unidade":""},' +
   '"colunas":["Seção (mm²)","Diâmetro externo (mm)","Peso (kg/km)"],"linhas":[["1,5","2,9","19"],["2,5","3,4","31"]]}],' +
@@ -525,7 +526,7 @@ const REGRAS = [
   '3. O que vale para a família inteira (tensão, norma, material, isolação, cobertura, temperatura, aplicação, marca, descrição, unidade) vai UMA vez em "comum".',
   '4. Produtos que NÃO estão em tabela (cartões, fotos com descrição, listas) vão em "produtos", com o "nome" completo + a variação. Colunas/dados sem campo próprio vão em "atributos" (nome com unidade).',
   '5. Copie números, medidas, códigos, normas e preços EXATAMENTE como impressos (vírgula decimal, mm², kV, NBR). Nunca invente. OMITA os campos sem informação.',
-  '6. "fornecedor": só o que estiver escrito (nome/logo da empresa, CNPJ, telefones, WhatsApp, e-mail, site, endereço) e, em "especialidade", 1 frase do que a empresa vende.',
+  '6. "fornecedor": só o que estiver escrito (nome/logo da empresa, CNPJ, telefones, WhatsApp, e-mail, site, endereço) e, em "especialidade", 1 frase do que a empresa vende. Vendedores, representantes e regionais com nome e telefone/WhatsApp/e-mail vão em "contatos" (um por pessoa; omita se não houver).',
   '7. Página sem produtos (capa, apresentação, índice): "tabelas": [], "produtos": [] e "resumo_pagina" com 1 frase.',
   '8. Siga a ordem da página. Responda SOMENTE o JSON, sem markdown e sem comentários.'
 ].join('\n');

@@ -1,0 +1,140 @@
+// src/services/coleta.service.js — leitura completa do site do fornecedor feita no navegador (extrator do LicitaFácil):
+// o navegador lê o site inteiro e envia os produtos já organizados direto para a conta, em partes.
+// A chave de envio (token de coleta) é temporária e só serve para isto: não lê dados, não apaga e não mexe em mais nada.
+'use strict';
+const crypto = require('crypto');
+const db = require('../utils/db');
+const extrator = require('./extrator.service');
+const indexacao = require('./indexacao.service');
+const { statusAcesso, ehAdmin } = require('../middleware/auth');
+
+const HORAS_TOKEN = 12;
+const MAX_USOS_TOKEN = 600;
+const MAX_PRODUTOS_PARTE = 2500;
+
+class ErroColeta extends Error {
+  constructor(msg, status, code) { super(msg); this.status = status || 400; this.code = code || 'COLETA'; this.amigavel = true; }
+}
+
+function hash(token) { return crypto.createHash('sha256').update(String(token)).digest('hex'); }
+
+async function criarToken(usuarioId) {
+  const token = 'lfc_' + crypto.randomBytes(32).toString('base64url');
+  const expira = new Date(Date.now() + HORAS_TOKEN * 3600 * 1000);
+  // as chaves vencidas do usuário saem na hora
+  await db.query('DELETE FROM coleta_tokens WHERE usuario_id = $1 AND expira_em < NOW()', [usuarioId]);
+  await db.query('INSERT INTO coleta_tokens (usuario_id, token_hash, expira_em, max_usos) VALUES ($1, $2, $3, $4)',
+    [usuarioId, hash(token), expira, MAX_USOS_TOKEN]);
+  return { token: token, expira_em: expira.toISOString(), max_envios: MAX_USOS_TOKEN };
+}
+
+// Confere a chave e gasta um uso (de forma atômica). Devolve o usuário dono, com o plano conferido.
+async function usarToken(token) {
+  if (!token || !/^lfc_[A-Za-z0-9_-]{30,80}$/.test(String(token))) throw new ErroColeta('Chave de envio inválida.', 401, 'TOKEN');
+  const r = await db.query(
+    'UPDATE coleta_tokens SET usos = usos + 1 WHERE token_hash = $1 AND expira_em > NOW() AND usos < max_usos RETURNING usuario_id',
+    [hash(token)]);
+  if (!r.rows.length) throw new ErroColeta('Chave de envio vencida ou já usada demais. Gere outra.', 401, 'TOKEN');
+  const u = (await db.query('SELECT id, nome, email, plano, status, trial_fim, plano_fim FROM usuarios WHERE id = $1', [r.rows[0].usuario_id])).rows[0];
+  if (!u || u.status === 'suspenso') throw new ErroColeta('Conta indisponível.', 403, 'CONTA');
+  u.admin = ehAdmin(u);
+  if (statusAcesso(u) !== 'ativo') throw new ErroColeta('O período de acesso da conta terminou.', 402, 'PLANO_EXPIRADO');
+  return u;
+}
+
+function dominioDe(s) {
+  return String(s || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\d?\./, '').split(/[/?#:]/)[0].trim();
+}
+function nomeCatalogo(dominio) { return 'Site ' + dominio; }
+
+// Fornecedor já cadastrado que é o mesmo do site: mesmo site, mesmo CNPJ ou mesmo nome
+async function acharFornecedor(executor, usuarioId, dominio, dados) {
+  const lista = (await executor.query('SELECT id, nome, site, cnpj, email FROM fornecedores WHERE usuario_id = $1 AND ativo = 1', [usuarioId])).rows;
+  const cnpj = String(dados.cnpj || '').replace(/\D/g, '');
+  const porSite = lista.filter(function (f) { return f.site && dominioDe(f.site) === dominio; })[0];
+  if (porSite) return { id: porSite.id, motivo: 'mesmo site' };
+  if (cnpj.length === 14) {
+    const porCnpj = lista.filter(function (f) { return String(f.cnpj || '').replace(/\D/g, '') === cnpj; })[0];
+    if (porCnpj) return { id: porCnpj.id, motivo: 'mesmo CNPJ' };
+  }
+  const porEmail = lista.filter(function (f) { return f.email && dominioDe(String(f.email).split('@')[1]) === dominio; })[0];
+  if (porEmail) return { id: porEmail.id, motivo: 'e-mail do mesmo site' };
+  const chave = function (s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+  const nome = chave(dados.nome);
+  if (nome.length >= 4) {
+    const porNome = lista.filter(function (f) { return chave(f.nome) === nome; })[0];
+    if (porNome) return { id: porNome.id, motivo: 'mesmo nome' };
+  }
+  return null;
+}
+
+// Recebe uma parte da leitura do site. Parte 1: acha (ou cria) o fornecedor e cria o catálogo "Site <domínio>".
+// Partes seguintes: acrescentam produtos ao mesmo catálogo.
+async function receberParte(usuario, corpo) {
+  corpo = corpo || {};
+  const dominio = dominioDe(corpo.dominio);
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(dominio)) throw new ErroColeta('Domínio do site inválido.');
+  const produtos = Array.isArray(corpo.produtos) ? corpo.produtos.slice(0, MAX_PRODUTOS_PARTE) : [];
+  const parte = Math.max(1, parseInt(corpo.parte, 10) || 1);
+  const total = Math.max(parte, parseInt(corpo.total, 10) || 1);
+
+  if (parte > 1) {
+    const catalogoId = parseInt(corpo.catalogo_id, 10);
+    if (!catalogoId) throw new ErroColeta('Falta o catálogo da parte 1.');
+    const c = (await db.query(
+      "SELECT c.id FROM catalogos c JOIN fornecedores f ON f.id = c.fornecedor_id WHERE c.id = $1 AND f.usuario_id = $2 AND c.origem = 'site' AND c.nome_arquivo = $3",
+      [catalogoId, usuario.id, nomeCatalogo(dominio)])).rows[0];
+    if (!c) throw new ErroColeta('Catálogo do site não encontrado.', 404);
+    if (!produtos.length) return { ok: true, catalogo_id: catalogoId, produtos: 0, parte: parte, total: total };
+    const r = await indexacao.acrescentarProdutos({ usuarioId: usuario.id, catalogoId: catalogoId, produtos: produtos });
+    return Object.assign({ ok: true, parte: parte, total: total }, r);
+  }
+
+  const dados = extrator.normalizarFornecedor(corpo.fornecedor || {}) || {};
+  if (!dados.site) dados.site = 'https://' + (corpo.www ? 'www.' : '') + dominio;
+  const relatorio = String(corpo.relatorio || '').slice(0, 280);
+  const achado = await acharFornecedor(db, usuario.id, dominio, dados);
+  // lida de novo: o catálogo anterior do mesmo site é trocado pelo novo (só os criados por esta leitura)
+  if (achado) {
+    const antigos = (await db.query("SELECT id FROM catalogos WHERE fornecedor_id = $1 AND origem = 'site' AND nome_arquivo = $2",
+      [achado.id, nomeCatalogo(dominio)])).rows;
+    if (antigos.length && !corpo.substituir) {
+      throw new ErroColeta('Este site já foi lido para este fornecedor.', 409, 'JA_IMPORTADO');
+    }
+    for (const a of antigos) await db.query('DELETE FROM catalogos WHERE id = $1 AND fornecedor_id = $2', [a.id, achado.id]);
+  }
+  if (!produtos.length) {
+    // site sem produtos identificados: cadastra (ou completa) só o fornecedor, sem catálogo vazio
+    if (achado) {
+      const campos = await indexacao.completarFornecedor(db, achado.id, dados);
+      return { ok: true, fornecedor_id: achado.id, fornecedor_criado: false, catalogo_id: null, produtos: 0, fornecedor_atualizado: campos, motivo: achado.motivo };
+    }
+    if (!dados.nome) throw new ErroColeta('Sem nome do fornecedor.');
+    const novo = await db.query(
+      'INSERT INTO fornecedores (usuario_id, nome, telefone, whatsapp, whatsapp_link, email, cnpj, site, endereco, observacoes, contatos)' +
+      ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id',
+      [usuario.id, String(dados.nome).slice(0, 255), dados.telefone || null, dados.whatsapp || null, indexacao.waLink(dados.whatsapp),
+        dados.email || null, dados.cnpj || null, dados.site || null, dados.endereco || null, dados.especialidade || null,
+        JSON.stringify(dados.contatos || [])]);
+    return { ok: true, fornecedor_id: novo.rows[0].id, fornecedor_criado: true, catalogo_id: null, produtos: 0 };
+  }
+  const out = await indexacao.importarCatalogo({
+    usuarioId: usuario.id,
+    fornecedorId: achado ? achado.id : null,
+    novoFornecedor: achado ? null : dados,
+    fornecedor: dados,
+    nomeArquivo: nomeCatalogo(dominio),
+    paginas: parseInt(corpo.paginas, 10) || 0,
+    origem: 'site',
+    texto: '',
+    produtos: produtos,
+    resumos: [],
+    completarFornecedor: true,
+    infoIA: relatorio,
+    formato: 'json'
+  });
+  if (relatorio) await db.query('UPDATE catalogos SET ia_info = $1 WHERE id = $2', [relatorio, out.catalogo_id]).catch(function () {});
+  return Object.assign({ ok: true, parte: 1, total: total, motivo: achado ? achado.motivo : null }, out);
+}
+
+module.exports = { criarToken, usarToken, receberParte, ErroColeta, dominioDe, MAX_PRODUTOS_PARTE };

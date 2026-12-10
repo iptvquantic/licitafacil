@@ -44,6 +44,9 @@ var MAPA_FORNECEDOR = {
   'normas certificacoes': 'normas', 'normas': 'normas', 'certificacoes': 'normas'
 };
 
+// v3.8: vendedores e representantes no bloco FORNECEDOR ("Vendedor: João — (21) 99999-8888 — joao@empresa.com.br")
+var RE_ROTULO_CONTATO = /^(vendedor(a|es|as)?|representantes?( comerciais?| de vendas)?|contatos?( comerciais?| de vendas| do vendedor)?|consultor(a|es)?( de vendas| comercial)?|atendente|comercial)( \d{1,2})?$/;
+
 var CAMPOS = ['nome', 'codigo', 'marca', 'categoria', 'descricao', 'bitola', 'tensao', 'material', 'isolamento',
   'cobertura', 'temperatura', 'aplicacao', 'norma', 'certificacoes', 'preco', 'unidade'];
 
@@ -206,6 +209,18 @@ function parsePromptMestre(texto) {
     }
 
     if (modo === 'fornecedor') {
+      if (m && RE_ROTULO_CONTATO.test(chave)) {
+        var vc = limparValor(m[2]);
+        if (vc) (fornecedor.contatos = fornecedor.contatos || []).push(vc);
+        ultimoCampo = 'contatos';
+        continue;
+      }
+      if (ultimoCampo === 'contatos' && (!m || !MAPA_FORNECEDOR[chave]) && /\d{4}|@/.test(linha)) {
+        // lista de vendedores, um por linha ("- Maria: (11) 98888-7777")
+        var lc = limparValor(linha.replace(/^[-•*·]\s*/, ''));
+        if (lc) (fornecedor.contatos = fornecedor.contatos || []).push(lc);
+        continue;
+      }
       if (m && MAPA_FORNECEDOR[chave]) {
         var vf = limparValor(m[2]);
         if (vf) fornecedor[MAPA_FORNECEDOR[chave]] = vf;
@@ -268,7 +283,11 @@ function parsePromptMestre(texto) {
 
 function limparFornecedor(f) {
   var out = {};
-  Object.keys(f || {}).forEach(function (k) { var v = limparValor(f[k]); if (v) out[k] = v; });
+  Object.keys(f || {}).forEach(function (k) {
+    if (Array.isArray(f[k])) { var lista = f[k].map(limparValor).filter(Boolean).slice(0, 30); if (lista.length) out[k] = lista; return; }
+    var v = limparValor(f[k]);
+    if (v) out[k] = v;
+  });
   return Object.keys(out).length ? out : null;
 }
 

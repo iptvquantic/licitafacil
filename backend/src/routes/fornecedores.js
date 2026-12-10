@@ -41,13 +41,16 @@ function dadosFornecedor(body) {
     observacoes: limpar(body.observacoes, 2000),
     cnpj: cnpj ? (extrator.cnpjValido(cnpj) ? extrator.formatarCNPJ(cnpj) : cnpj) : null,
     site: site ? (extrator.normalizarSite(site) || site) : null,
-    endereco: limpar(body.endereco, 500)
+    endereco: limpar(body.endereco, 500),
+    // vendedores/representantes: só mexe quando a lista vem no pedido (versões antigas da tela não mandam)
+    contatos: Array.isArray(body.contatos) ? extrator.normalizarContatos(body.contatos) : undefined
   };
 }
 
-function validarFornecedor(d) {
+function validarFornecedor(d, body) {
   if (!d.nome) return 'Informe o nome do fornecedor.';
   if (d.cnpj && !extrator.cnpjValido(d.cnpj)) return 'Confira o CNPJ: os dígitos não batem.';
+  if (body && Array.isArray(body.contatos) && body.contatos.length > extrator.MAX_CONTATOS) return 'Cadastre no máximo ' + extrator.MAX_CONTATOS + ' vendedores por fornecedor.';
   return null;
 }
 
@@ -78,7 +81,7 @@ router.get('/', async (req, res) => {
       params.push('%' + busca.replace(/[\\%_]/g, '\\$&') + '%');
       const n = '$' + params.length;
       where += ' AND (f.nome ILIKE ' + n + ' OR f.email ILIKE ' + n + ' OR f.telefone ILIKE ' + n + ' OR f.whatsapp ILIKE ' + n +
-        ' OR f.observacoes ILIKE ' + n + ' OR f.cnpj ILIKE ' + n + ' OR f.site ILIKE ' + n + ')';
+        ' OR f.observacoes ILIKE ' + n + ' OR f.cnpj ILIKE ' + n + ' OR f.site ILIKE ' + n + ' OR f.contatos::text ILIKE ' + n + ')';
     }
     const etiqueta = String(req.query.etiqueta || '').trim();
     if (etiqueta === 'sem') {
@@ -89,7 +92,7 @@ router.get('/', async (req, res) => {
     }
     const [dados, total] = await Promise.all([
       query(
-        'SELECT f.id, f.nome, f.email, f.telefone, f.whatsapp, f.whatsapp_link, f.observacoes, f.cnpj, f.site, f.endereco, f.criado_em, f.atualizado_em,' +
+        'SELECT f.id, f.nome, f.email, f.telefone, f.whatsapp, f.whatsapp_link, f.observacoes, f.cnpj, f.site, f.endereco, f.contatos, f.criado_em, f.atualizado_em,' +
         " (SELECT count(*) FROM catalogos c WHERE c.fornecedor_id = f.id AND c.status = 'processado')::int AS total_catalogos," +
         ' (SELECT count(*) FROM chunks ch WHERE ch.fornecedor_id = f.id)::int AS total_chunks,' +
         ' (SELECT count(*) FROM produtos p WHERE p.fornecedor_id = f.id)::int AS total_produtos,' +
@@ -109,12 +112,12 @@ router.get('/', async (req, res) => {
 router.post('/', upload.single('catalogo'), async (req, res) => {
   try {
     const d = dadosFornecedor(req.body);
-    const invalido = validarFornecedor(d);
+    const invalido = validarFornecedor(d, req.body);
     if (invalido) return res.status(400).json({ error: invalido });
     const r = await query(
-      'INSERT INTO fornecedores (usuario_id, nome, email, telefone, whatsapp, whatsapp_link, observacoes, cnpj, site, endereco)' +
-      ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *',
-      [req.usuario.id, d.nome, d.email, d.telefone, d.whatsapp, d.whatsapp_link, d.observacoes, d.cnpj, d.site, d.endereco]);
+      'INSERT INTO fornecedores (usuario_id, nome, email, telefone, whatsapp, whatsapp_link, observacoes, cnpj, site, endereco, contatos)' +
+      ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *',
+      [req.usuario.id, d.nome, d.email, d.telefone, d.whatsapp, d.whatsapp_link, d.observacoes, d.cnpj, d.site, d.endereco, JSON.stringify(d.contatos || [])]);
     const fornecedor = r.rows[0];
     fornecedor.etiquetas = Array.isArray(req.body.etiquetas)
       ? await etiquetas.definirDoFornecedor(req.usuario.id, fornecedor.id, req.body.etiquetas) : [];
@@ -209,13 +212,15 @@ router.delete('/:id/produtos/:pid', async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const d = dadosFornecedor(req.body);
-    const invalido = validarFornecedor(d);
+    const invalido = validarFornecedor(d, req.body);
     if (invalido) return res.status(400).json({ error: invalido });
+    // contatos = null: mantém a lista atual (pedido sem o campo, de uma tela antiga)
     const r = await query(
       'UPDATE fornecedores SET nome = $1, email = $2, telefone = $3, whatsapp = $4, whatsapp_link = $5, observacoes = $6,' +
-      ' cnpj = $7, site = $8, endereco = $9, atualizado_em = NOW()' +
+      ' cnpj = $7, site = $8, endereco = $9, contatos = COALESCE($12::jsonb, contatos), atualizado_em = NOW()' +
       ' WHERE id = $10 AND usuario_id = $11 AND ativo = 1 RETURNING *',
-      [d.nome, d.email, d.telefone, d.whatsapp, d.whatsapp_link, d.observacoes, d.cnpj, d.site, d.endereco, req.params.id, req.usuario.id]);
+      [d.nome, d.email, d.telefone, d.whatsapp, d.whatsapp_link, d.observacoes, d.cnpj, d.site, d.endereco, req.params.id, req.usuario.id,
+        d.contatos === undefined ? null : JSON.stringify(d.contatos)]);
     if (!r.rows.length) return res.status(404).json({ error: 'Fornecedor não encontrado' });
     const fornecedor = r.rows[0];
     if (Array.isArray(req.body.etiquetas)) fornecedor.etiquetas = await etiquetas.definirDoFornecedor(req.usuario.id, fornecedor.id, req.body.etiquetas);

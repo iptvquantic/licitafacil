@@ -38,7 +38,7 @@ function waLink(numero) {
 // Completa dados vazios do fornecedor com o que veio no catálogo (nunca sobrescreve o que a pessoa digitou)
 async function completarFornecedor(executor, fornecedorId, dados) {
   if (!dados) return [];
-  const atual = (await executor.query('SELECT telefone, whatsapp, email, observacoes, cnpj, site, endereco FROM fornecedores WHERE id = $1', [fornecedorId])).rows[0];
+  const atual = (await executor.query('SELECT telefone, whatsapp, email, observacoes, cnpj, site, endereco, contatos FROM fornecedores WHERE id = $1', [fornecedorId])).rows[0];
   if (!atual) return [];
   const sets = [];
   const vals = [];
@@ -55,6 +55,11 @@ async function completarFornecedor(executor, fornecedorId, dados) {
   if (!atual.site && dados.site) { const site = extrator.normalizarSite(dados.site); if (site) { add('site', site.slice(0, 255)); campos.push('site'); } }
   if (!atual.endereco && dados.endereco) { add('endereco', String(dados.endereco).slice(0, 500)); campos.push('endereço'); }
   if (!atual.observacoes && dados.especialidade) { add('observacoes', String(dados.especialidade).slice(0, 1000)); campos.push('especialidade'); }
+  // vendedores novos somam aos que já existem (nunca apaga nem repete número/e-mail)
+  if (Array.isArray(dados.contatos) && dados.contatos.length) {
+    const junto = extrator.juntarContatos(atual.contatos || [], dados.contatos);
+    if (junto.mudou) { add('contatos', JSON.stringify(junto.contatos)); campos.push('vendedores'); }
+  }
   if (!sets.length) return [];
   vals.push(fornecedorId);
   await executor.query('UPDATE fornecedores SET ' + sets.join(', ') + ', atualizado_em = NOW() WHERE id = $' + vals.length, vals);
@@ -205,7 +210,8 @@ function dadosNovoFornecedor(novo) {
     cnpj: cnpj,
     site: novo.site ? (extrator.normalizarSite(novo.site) || limparCampo(novo.site, 255)) : null,
     endereco: limparCampo(novo.endereco, 500),
-    observacoes: limparCampo(novo.especialidade || novo.observacoes, 2000)
+    observacoes: limparCampo(novo.especialidade || novo.observacoes, 2000),
+    contatos: extrator.normalizarContatos(novo.contatos || det.contatos || [])
   };
 }
 
@@ -249,9 +255,9 @@ async function importarCatalogo(o) {
       const d = dadosNovoFornecedor(o.novoFornecedor);
       if (!d.nome) throw new ErroLeitura('Informe o nome do fornecedor.');
       const novo = await client.query(
-        'INSERT INTO fornecedores (usuario_id, nome, telefone, whatsapp, whatsapp_link, email, cnpj, site, endereco, observacoes)' +
-        ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id',
-        [usuarioId, d.nome, d.telefone, d.whatsapp, d.whatsapp_link, d.email, d.cnpj, d.site, d.endereco, d.observacoes]);
+        'INSERT INTO fornecedores (usuario_id, nome, telefone, whatsapp, whatsapp_link, email, cnpj, site, endereco, observacoes, contatos)' +
+        ' VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id',
+        [usuarioId, d.nome, d.telefone, d.whatsapp, d.whatsapp_link, d.email, d.cnpj, d.site, d.endereco, d.observacoes, JSON.stringify(d.contatos)]);
       fornecedorId = novo.rows[0].id;
       criado = true;
     }

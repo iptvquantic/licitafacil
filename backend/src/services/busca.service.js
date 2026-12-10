@@ -124,7 +124,8 @@ function contatoFornecedor(r) {
     telefone: r.telefone || null,
     whatsapp: r.whatsapp || null,
     whatsapp_link: r.whatsapp_link || null,
-    email: r.email || null
+    email: r.email || null,
+    contatos: Array.isArray(r.contatos) ? r.contatos : []
   };
 }
 
@@ -187,21 +188,21 @@ async function buscar(consulta, usuarioId, opcoes) {
     db.query(
       'SELECT p.id, p.fornecedor_id, p.catalogo_id, p.nome, p.codigo, p.marca, p.categoria, p.descricao, p.bitola, p.tensao, p.material,' +
       ' p.isolamento, p.cobertura, p.temperatura, p.aplicacao, p.norma, p.certificacoes, p.preco, p.unidade, p.atributos, p.texto_norm,' +
-      ' f.nome AS fornecedor_nome, f.telefone, f.whatsapp, f.whatsapp_link, f.email, c.nome_arquivo' +
+      ' f.nome AS fornecedor_nome, f.telefone, f.whatsapp, f.whatsapp_link, f.email, f.contatos, c.nome_arquivo' +
       ' FROM produtos p JOIN fornecedores f ON f.id = p.fornecedor_id AND f.ativo = 1' +
       ' LEFT JOIN catalogos c ON c.id = p.catalogo_id' +
       ' WHERE p.usuario_id = $1 AND p.texto_norm LIKE ANY($2::text[])' + filtroForn + ordemProd +
       ' LIMIT ' + LIMITE_CANDIDATOS, paramsProd),
     db.query(
       'SELECT ch.id, ch.conteudo, ch.texto_norm, ch.catalogo_id, ch.fornecedor_id, f.nome AS fornecedor_nome,' +
-      ' f.telefone, f.whatsapp, f.whatsapp_link, f.email, c.nome_arquivo' +
+      ' f.telefone, f.whatsapp, f.whatsapp_link, f.email, f.contatos, c.nome_arquivo' +
       ' FROM chunks ch JOIN fornecedores f ON f.id = ch.fornecedor_id AND f.ativo = 1 AND f.usuario_id = $1' +
       ' LEFT JOIN catalogos c ON c.id = ch.catalogo_id' +
       ' WHERE COALESCE(ch.texto_norm, lower(ch.conteudo)) LIKE ANY($2::text[])' + filtroForn +
       ' LIMIT ' + LIMITE_CANDIDATOS, params),
     opcoes.totais ? { rows: [opcoes.totais] } : totaisDoUsuario(usuarioId),
     opcoes.lote ? { rows: [] } : db.query(
-      'SELECT f.id, f.nome, f.observacoes, f.telefone, f.whatsapp, f.whatsapp_link, f.email,' +
+      'SELECT f.id, f.nome, f.observacoes, f.telefone, f.whatsapp, f.whatsapp_link, f.email, f.contatos,' +
       " (SELECT count(*) FROM catalogos c WHERE c.fornecedor_id = f.id AND c.status = 'processado')::int AS total_catalogos" +
       ' FROM fornecedores f WHERE f.usuario_id = $1 AND f.ativo = 1' + filtroRel + ' LIMIT 3000', paramsRel)
   ]);
@@ -249,7 +250,8 @@ async function buscar(consulta, usuarioId, opcoes) {
     var f = porForn.get(r.fornecedor_id);
     if (!f) {
       f = { fornecedor_id: r.fornecedor_id, nome: r.fornecedor_nome, telefone: r.telefone || null, whatsapp: r.whatsapp || null,
-        whatsapp_link: r.whatsapp_link || null, email: r.email || null, score: 0, produtos_encontrados: 0, produtos_fortes: 0, melhor: null,
+        whatsapp_link: r.whatsapp_link || null, email: r.email || null, contatos: Array.isArray(r.contatos) ? r.contatos : [],
+        score: 0, produtos_encontrados: 0, produtos_fortes: 0, melhor: null,
         catalogo_id: r.catalogo_id, nome_arquivo: r.nome_arquivo || '', trecho: '' };
       porForn.set(r.fornecedor_id, f);
     }
@@ -257,7 +259,7 @@ async function buscar(consulta, usuarioId, opcoes) {
   }
   produtos.forEach(function (p) {
     var f = base({ fornecedor_id: p.fornecedor.id, fornecedor_nome: p.fornecedor.nome, telefone: p.fornecedor.telefone,
-      whatsapp: p.fornecedor.whatsapp, whatsapp_link: p.fornecedor.whatsapp_link, email: p.fornecedor.email,
+      whatsapp: p.fornecedor.whatsapp, whatsapp_link: p.fornecedor.whatsapp_link, email: p.fornecedor.email, contatos: p.fornecedor.contatos,
       catalogo_id: p.catalogo.id, nome_arquivo: p.catalogo.nome_arquivo });
     f.produtos_encontrados++;
     if (p.forte) f.produtos_fortes++;
@@ -296,7 +298,7 @@ async function buscar(consulta, usuarioId, opcoes) {
       relacionados.push({
         id: f.id, nome: f.nome, observacoes: f.observacoes ? String(f.observacoes).slice(0, 200) : '',
         telefone: f.telefone || null, whatsapp: f.whatsapp || null, whatsapp_link: f.whatsapp_link || null, email: f.email || null,
-        total_catalogos: f.total_catalogos || 0, score: Math.round(s * 100)
+        contatos: Array.isArray(f.contatos) ? f.contatos : [], total_catalogos: f.total_catalogos || 0, score: Math.round(s * 100)
       });
     });
     relacionados.sort(function (a, b) { return (b.score - a.score) || a.nome.localeCompare(b.nome, 'pt-BR'); });
@@ -334,7 +336,7 @@ function resumoDoItem(consulta, r) {
   var tem = [], parecidos = [], citados = 0;
   (r.fornecedores || []).forEach(function (f) {
     var linha = { fornecedor_id: f.fornecedor_id, nome: f.nome, telefone: f.telefone, whatsapp: f.whatsapp, whatsapp_link: f.whatsapp_link,
-      email: f.email, produtos: f.produtos_fortes || 0, melhor: f.melhor || null };
+      email: f.email, contatos: f.contatos || [], produtos: f.produtos_fortes || 0, melhor: f.melhor || null };
     if (f.produtos_fortes > 0) tem.push(linha);
     else if (f.produtos_encontrados > 0) { linha.produtos = f.produtos_encontrados; parecidos.push(linha); }
     else if (f.trecho) citados++;

@@ -153,6 +153,66 @@ function emailValido(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e |
 
 var CAMPOS_FORNECEDOR = ['nome', 'cnpj', 'telefone', 'whatsapp', 'email', 'site', 'endereco', 'especialidade'];
 
+// ─── Vendedores e representantes do fornecedor: [{ nome, cargo, whatsapp, telefone, email }] ───
+var MAX_CONTATOS = 30;
+function textoContato(v, max) { return limparTexto(valorSimples(v == null ? '' : v), max) || ''; }
+function normalizarContato(c) {
+  if (typeof c === 'string') c = contatoDoTexto(c);
+  if (!c || typeof c !== 'object') return null;
+  var nome = textoContato(c.nome || c.name || c.vendedor || c.representante || c.contato, 80);
+  var cargo = textoContato(c.cargo || c.funcao || c['função'] || c.setor || c.role, 60);
+  var whatsapp = formatarTelefone(String(valorSimples(c.whatsapp || c.celular || c.whats || '') || '').split(/[\/;|]/)[0]);
+  var telefone = formatarTelefone(String(valorSimples(c.telefone || c.fone || c.phone || '') || '').split(/[\/;|]/)[0]);
+  var em = (String(valorSimples(c.email || c['e-mail'] || c.mail || '') || '').match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i) || [''])[0].toLowerCase();
+  var email = emailValido(em) ? em : '';
+  if (whatsapp && telefone && digitos(whatsapp) === digitos(telefone)) telefone = '';
+  if (!whatsapp && !telefone && !email) return null; // sem como falar com a pessoa, não serve
+  return { nome: nome, cargo: cargo, whatsapp: whatsapp, telefone: telefone, email: email };
+}
+// "João (vendas) — (21) 99999-8888 — joao@empresa.com.br" → contato
+function contatoDoTexto(s) {
+  var t = String(s || '');
+  var email = (t.match(/[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+/i) || [''])[0];
+  var fones = (t.replace(email, ' ').match(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-.\s]?\d{4}/g) || []);
+  var celular = fones.filter(function (f) { var d = digitos(f).slice(-9); return d.length === 9 && d.charAt(0) === '9'; })[0] || '';
+  var fixo = fones.filter(function (f) { return f !== celular; })[0] || '';
+  if (!celular && fixo && /whats|zap|cel/i.test(t)) { celular = fixo; fixo = ''; }
+  var nome = t.replace(email, ' ').replace(/(?:\+?55\s*)?\(?\d{2}\)?\s*9?\d{4}[-.\s]?\d{4}/g, ' ')
+    .replace(/\b(whats\s*app|whatsapp|zap|celular|cel|tel|telefone|fone|e-?mail)\b\.?:?/gi, ' ').replace(/[–—|,;:]+/g, ' ')
+    .replace(/(^|\s)[-–—.]+(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+  var cargo = '';
+  var m = /\(([^)]{2,40})\)/.exec(nome);
+  if (m) { cargo = m[1].trim(); nome = nome.replace(m[0], ' ').replace(/\s+/g, ' ').trim(); }
+  return { nome: nome.slice(0, 80), cargo: cargo, whatsapp: celular, telefone: fixo, email: email };
+}
+function chaveContato(c) { return digitos(c.whatsapp).slice(-8) || digitos(c.telefone).slice(-8) || String(c.email || '').toLowerCase(); }
+function normalizarContatos(lista) {
+  if (!Array.isArray(lista)) return [];
+  var saida = [];
+  var vistos = {};
+  lista.slice(0, 200).forEach(function (c) {
+    var n = normalizarContato(c);
+    if (!n) return;
+    var k = chaveContato(n);
+    if (vistos[k] != null) {
+      // mesmo número ou e-mail: completa o que faltava no contato já listado
+      var a = saida[vistos[k]];
+      ['nome', 'cargo', 'whatsapp', 'telefone', 'email'].forEach(function (campo) { if (!a[campo] && n[campo]) a[campo] = n[campo]; });
+      return;
+    }
+    vistos[k] = saida.length;
+    saida.push(n);
+  });
+  return saida.slice(0, MAX_CONTATOS);
+}
+// Junta contatos novos aos que o fornecedor já tem (nunca apaga; não repete número nem e-mail)
+function juntarContatos(atuais, novos) {
+  var base = normalizarContatos(atuais);
+  var antes = JSON.stringify(base);
+  var juntos = normalizarContatos(base.concat(Array.isArray(novos) ? novos : []));
+  return { contatos: juntos, mudou: JSON.stringify(juntos) !== antes };
+}
+
 function normalizarFornecedor(obj) {
   if (!obj || typeof obj !== 'object') return null;
   var f = {};
@@ -178,7 +238,9 @@ function normalizarFornecedor(obj) {
   }
   if (f.site) f.site = normalizarSite(f.site);
   if (f.nome && /^(n[aã]o informado|desconhecido|fornecedor|empresa)$/i.test(f.nome)) f.nome = '';
-  Object.keys(f).forEach(function (k) { if (!f[k]) delete f[k]; });
+  var listaContatos = obj.contatos || obj.vendedores || obj.representantes;
+  if (Array.isArray(listaContatos)) f.contatos = normalizarContatos(listaContatos);
+  Object.keys(f).forEach(function (k) { if (!f[k] || (Array.isArray(f[k]) && !f[k].length)) delete f[k]; });
   return Object.keys(f).length ? f : null;
 }
 
@@ -260,6 +322,10 @@ function mesclarFornecedores(lista) {
     Object.keys(cont[c]).forEach(function (k) { if (!melhor || cont[c][k].n > melhor.n) melhor = cont[c][k]; });
     if (melhor) out[c] = melhor.v;
   });
+  var contatos = [];
+  (lista || []).forEach(function (f) { if (f && Array.isArray(f.contatos)) contatos = contatos.concat(f.contatos); });
+  contatos = normalizarContatos(contatos);
+  if (contatos.length) out.contatos = contatos;
   return Object.keys(out).length ? out : null;
 }
 
@@ -512,5 +578,9 @@ module.exports = {
   formatarCNPJ: formatarCNPJ,
   formatarTelefone: formatarTelefone,
   normalizarSite: normalizarSite,
+  normalizarContatos: normalizarContatos,
+  juntarContatos: juntarContatos,
+  contatoDoTexto: contatoDoTexto,
+  MAX_CONTATOS: MAX_CONTATOS,
   CAMPOS_FORNECEDOR: CAMPOS_FORNECEDOR
 };

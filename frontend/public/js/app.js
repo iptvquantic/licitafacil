@@ -76,6 +76,7 @@ var ICONES = {
   info: svg('<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'),
   menu: svg('<path d="M3 6h18M3 12h18M3 18h18"/>'),
   etiqueta: svg('<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r="1.5"/>'),
+  pessoas: svg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M16 3.1a4 4 0 0 1 0 7.8"/>'),
   globo: svg('<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>'),
   voltar: svg('<polyline points="15 18 9 12 15 6"/>', ' stroke-width="2.6"'),
   avancar: svg('<polyline points="9 18 15 12 9 6"/>', ' stroke-width="2.6"')
@@ -208,10 +209,37 @@ function dataHoraBR(d) { return d ? new Date(d).toLocaleString('pt-BR', { dateSt
 
 function linkWhats(f, mensagem) {
   var numero = f.whatsapp || (f.whatsapp_link ? String(f.whatsapp_link).replace(/\D/g, '') : '');
+  if (!numero) { var v = contatosDe(f).filter(function (c) { return c.whatsapp; })[0]; numero = v ? v.whatsapp : ''; }
   return linkWhatsApp(numero, mensagem);
 }
 
-// Botões de contato do fornecedor (WhatsApp já com mensagem de cotação quando há produto)
+// ─── Vendedores e representantes (v3.8): vários contatos por fornecedor ───
+function contatosDe(f) {
+  return f && Array.isArray(f.contatos) ? f.contatos.filter(function (c) { return c && (c.whatsapp || c.telefone || c.email); }) : [];
+}
+function nomeContato(c, i) { return c.nome || ('Vendedor ' + (i + 1)); }
+function htmlVendedores(f, mensagem, assunto) {
+  var lista = contatosDe(f);
+  if (!lista.length) return '';
+  var itens = lista.map(function (c, i) {
+    var quem = nomeContato(c, i);
+    var botoes = [];
+    var wa = c.whatsapp ? linkWhatsApp(c.whatsapp, mensagem) : '';
+    if (wa) botoes.push('<a class="btn btn-whats btn-sm" href="' + esc(wa) + '" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp de ' + esc(quem) + '">' +
+      ICONES.whats + '<span>' + esc(formatPhone(c.whatsapp)) + '</span></a>');
+    var tel = c.telefone ? linkTelefone(c.telefone) : '';
+    if (tel) botoes.push('<a class="btn btn-secondary btn-sm" href="' + esc(tel) + '" aria-label="Ligar para ' + esc(quem) + '">' + ICONES.fone +
+      '<span>' + esc(formatPhone(c.telefone)) + '</span></a>');
+    if (c.email) botoes.push('<a class="btn btn-secondary btn-sm" href="mailto:' + esc(c.email) + (assunto ? esc('?subject=' + encodeURIComponent(assunto)) : '') +
+      '" aria-label="E-mail para ' + esc(quem) + '">' + ICONES.email + '<span>' + esc(c.email) + '</span></a>');
+    return '<li class="vendedor"><span class="vendedor-nome">' + esc(quem) + (c.cargo ? ' <span class="vendedor-cargo">' + esc(c.cargo) + '</span>' : '') + '</span>' +
+      '<span class="contatos">' + botoes.join('') + '</span></li>';
+  }).join('');
+  return '<details class="vendedores"><summary>' + ICONES.pessoas + '<span>' + (lista.length === 1 ? '1 vendedor' : numero(lista.length) + ' vendedores') + '</span></summary>' +
+    '<ul>' + itens + '</ul></details>';
+}
+
+// Botões de contato do fornecedor (WhatsApp já com mensagem de cotação quando há produto) + lista de vendedores
 function htmlContatos(f, opcoes) {
   opcoes = opcoes || {};
   var partes = [];
@@ -231,7 +259,9 @@ function htmlContatos(f, opcoes) {
     partes.push('<a class="btn btn-secondary btn-sm" href="mailto:' + esc(f.email) + esc(assunto) + '" title="Enviar e-mail">' + ICONES.email +
       '<span' + (opcoes.compacto ? ' class="sr-only"' : '') + '>' + (opcoes.compacto || opcoes.emailCurto ? 'E-mail' : esc(f.email)) + '</span></a>');
   }
-  return partes.length ? '<div class="contatos">' + partes.join('') + '</div>' : '<span class="text-sm text-muted">Sem contato cadastrado</span>';
+  var vendedores = htmlVendedores(f, mensagem, opcoes.produto ? 'Cotação — ' + opcoes.produto : '');
+  if (!partes.length && !vendedores) return '<span class="text-sm text-muted">Sem contato cadastrado</span>';
+  return (partes.length ? '<div class="contatos">' + partes.join('') + '</div>' : '') + vendedores;
 }
 
 // CNPJ, site e endereço do fornecedor (quando houver)
@@ -601,6 +631,10 @@ function textoContatosCotacao(c) {
     if (f.email) partes.push(f.email);
     if (prods[0]) partes.push(prods[0].nome + (prods[0].codigo ? ' (cód. ' + prods[0].codigo + ')' : '') + (prods[0].preco ? ' — ' + prods[0].preco : ''));
     linhas.push(partes.join(' — '));
+    contatosDe(f).forEach(function (v, k) {
+      linhas.push('   · ' + [nomeContato(v, k) + (v.cargo ? ' (' + v.cargo + ')' : ''), v.whatsapp ? 'WhatsApp ' + formatPhone(v.whatsapp) : '',
+        v.telefone ? 'tel. ' + formatPhone(v.telefone) : '', v.email || ''].filter(Boolean).join(' — '));
+    });
   });
   return linhas.join('\n');
 }
@@ -875,6 +909,7 @@ function abrirModalFornecedor(id) {
   $('forn-site').value = f ? (f.site || '') : '';
   $('forn-endereco').value = f ? (f.endereco || '') : '';
   $('forn-obs').value = f ? (f.observacoes || '') : '';
+  renderContatosForm(f ? contatosDe(f) : []);
   var marcadas = f ? etiquetasAtuais(f.etiquetas).map(function (e) { return e.id; })
     : (ESTADO.filtroEtiqueta && ESTADO.filtroEtiqueta !== 'sem' && acharEtiqueta(ESTADO.filtroEtiqueta) ? [ESTADO.filtroEtiqueta] : []);
   renderSeletorEtiquetas('forn', marcadas);
@@ -888,7 +923,8 @@ function salvarFornecedor(e) {
   var dados = {
     nome: valor('forn-nome').trim(), telefone: valor('forn-telefone').trim(), whatsapp: valor('forn-whatsapp').trim(),
     email: valor('forn-email').trim(), observacoes: valor('forn-obs').trim(),
-    cnpj: valor('forn-cnpj').trim(), site: valor('forn-site').trim(), endereco: valor('forn-endereco').trim()
+    cnpj: valor('forn-cnpj').trim(), site: valor('forn-site').trim(), endereco: valor('forn-endereco').trim(),
+    contatos: lerContatosForm()
   };
   // sem a lista de etiquetas carregada, não mexe nas etiquetas (não apaga as que o fornecedor já tem)
   if (ESTADO.etiquetasCarregadas) dados.etiquetas = etiquetasMarcadas('forn');
@@ -902,6 +938,9 @@ function salvarFornecedor(e) {
   if (dados.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(dados.email)) return falhar('Confira o e-mail: ele parece incompleto.', 'forn-email');
   if (dados.whatsapp && dados.whatsapp.replace(/\D/g, '').length < 10) return falhar('Informe o WhatsApp com DDD. Ex.: (11) 99999-9999', 'forn-whatsapp');
   if (dados.cnpj && !cnpjValido(dados.cnpj)) return falhar(msgCNPJ(dados.cnpj), 'forn-cnpj');
+  var problema = conferirContatos(dados.contatos);
+  if (problema) return falhar(problema.msg, problema.campo);
+  dados.contatos = dados.contatos.map(function (c) { return { nome: c.nome, cargo: c.cargo, whatsapp: c.whatsapp, telefone: c.telefone, email: c.email }; });
   mostrar(erroEl, false);
   var btn = $('btn-salvar-fornecedor');
   setLoading(btn, true, 'Salvando…');
@@ -928,6 +967,80 @@ function salvarFornecedor(e) {
     falhar(msgErro(err, 'Não foi possível salvar.'));
   });
 }
+// Formulário: uma ficha por vendedor (nome, cargo, WhatsApp, telefone, e-mail)
+var MAX_VENDEDORES = 30;
+function htmlFichaContato(c, i) {
+  c = c || {};
+  var n = i + 1;
+  function campo(nome, rotulo, tipo, max, dica) {
+    var id = 'forn-c' + i + '-' + nome;
+    return '<div class="form-group"><label class="form-label" for="' + id + '">' + rotulo + '</label>' +
+      '<input class="input" id="' + id + '" data-campo="' + nome + '" type="' + tipo + '" maxlength="' + max + '"' +
+      (tipo === 'tel' ? ' inputmode="tel"' : '') + ' placeholder="' + esc(dica) + '" value="' + esc(c[nome] || '') + '"></div>';
+  }
+  return '<fieldset class="contato-ficha" data-i="' + i + '"><legend class="sr-only">Vendedor ' + n + '</legend>' +
+    '<div class="contato-ficha-topo"><span class="contato-ficha-n">Vendedor ' + n + '</span>' +
+    '<button type="button" class="btn btn-ghost btn-sm" data-acao="del-contato" data-i="' + i + '" aria-label="Remover vendedor ' + n + '">' + ICONES.lixo + '<span>Remover</span></button></div>' +
+    '<div class="form-row">' + campo('nome', 'Nome', 'text', 80, 'Ex.: Joyce') + campo('cargo', 'Cargo ou região', 'text', 60, 'Ex.: representante RJ') + '</div>' +
+    '<div class="form-row">' + campo('whatsapp', 'WhatsApp', 'tel', 30, '(21) 99999-9999') + campo('telefone', 'Telefone', 'tel', 30, '(21) 3333-4444') + '</div>' +
+    campo('email', 'E-mail', 'email', 120, 'vendas@fornecedor.com.br') + '</fieldset>';
+}
+function renderContatosForm(lista) {
+  var caixa = $('forn-contatos');
+  if (!caixa) return;
+  caixa.innerHTML = (lista || []).map(htmlFichaContato).join('');
+  var n = (lista || []).length;
+  mostrar('forn-contatos-vazio', !n);
+  var botao = $('btn-add-contato');
+  if (botao) botao.disabled = n >= MAX_VENDEDORES;
+}
+function lerContatosForm() {
+  var caixa = $('forn-contatos');
+  if (!caixa) return [];
+  return Array.prototype.map.call(caixa.querySelectorAll('.contato-ficha'), function (ficha) {
+    var c = { i: parseInt(ficha.getAttribute('data-i'), 10) };
+    Array.prototype.forEach.call(ficha.querySelectorAll('[data-campo]'), function (el) { c[el.getAttribute('data-campo')] = String(el.value || '').trim(); });
+    return c;
+  }).filter(function (c) { return c.nome || c.cargo || c.whatsapp || c.telefone || c.email; });
+}
+function conferirContatos(lista) {
+  for (var k = 0; k < lista.length; k++) {
+    var c = lista[k];
+    var quem = c.nome || ('o vendedor ' + (c.i + 1));
+    var id = 'forn-c' + c.i + '-';
+    if (!c.whatsapp && !c.telefone && !c.email) return { msg: 'Informe o WhatsApp, o telefone ou o e-mail de ' + quem + '.', campo: id + 'whatsapp' };
+    if (c.whatsapp && c.whatsapp.replace(/\D/g, '').length < 10) return { msg: 'Informe o WhatsApp de ' + quem + ' com DDD. Ex.: (21) 99999-9999', campo: id + 'whatsapp' };
+    if (c.telefone && c.telefone.replace(/\D/g, '').length < 10) return { msg: 'Informe o telefone de ' + quem + ' com DDD. Ex.: (21) 3333-4444', campo: id + 'telefone' };
+    if (c.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c.email)) return { msg: 'Confira o e-mail de ' + quem + ': ele parece incompleto.', campo: id + 'email' };
+  }
+  return null;
+}
+function adicionarContatoForm() {
+  var atuais = lerContatosTodos();
+  if (atuais.length >= MAX_VENDEDORES) return;
+  atuais.push({});
+  renderContatosForm(atuais);
+  var campo = $('forn-c' + (atuais.length - 1) + '-nome');
+  if (campo) campo.focus();
+}
+// todas as fichas, inclusive a recém-criada ainda vazia
+function lerContatosTodos() {
+  var caixa = $('forn-contatos');
+  if (!caixa) return [];
+  return Array.prototype.map.call(caixa.querySelectorAll('.contato-ficha'), function (ficha) {
+    var c = {};
+    Array.prototype.forEach.call(ficha.querySelectorAll('[data-campo]'), function (el) { c[el.getAttribute('data-campo')] = String(el.value || ''); });
+    return c;
+  });
+}
+function removerContatoForm(i) {
+  var atuais = lerContatosTodos();
+  atuais.splice(i, 1);
+  renderContatosForm(atuais);
+  var foco = $('forn-c' + Math.max(0, i - 1) + '-nome') || $('btn-add-contato');
+  if (foco) foco.focus();
+}
+
 function pedirExclusaoFornecedor(id) {
   var f = acharFornecedor(id);
   var nome = f ? f.nome : 'este fornecedor';
@@ -2464,6 +2577,8 @@ function aoClicar(e) {
     case 'ver-fornecedor': navegar('fornecedor/' + id); break;
     case 'novo-fornecedor': abrirModalFornecedor(null); break;
     case 'editar-fornecedor': abrirModalFornecedor(id); break;
+    case 'add-contato': adicionarContatoForm(); break;
+    case 'del-contato': removerContatoForm(parseInt(el.getAttribute('data-i'), 10) || 0); break;
     case 'excluir-fornecedor': pedirExclusaoFornecedor(id); break;
     case 'recarregar-fornecedores': carregarFornecedores(); break;
     case 'recarregar-detalhe': if (ESTADO.fornecedor) carregarDetalhe(ESTADO.fornecedor.id); else rotear(); break;
@@ -2609,7 +2724,7 @@ window.addEventListener('error', function (ev) {
 });
 
 // ─── Versão nova publicada: avisa para atualizar (a tela aberta há horas continua com o código antigo) ───
-var VERSAO_APP = '3.7.0'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
+var VERSAO_APP = '3.8.0'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
 function compararVersao(a, b) {
   var x = String(a || '0').split('.'), y = String(b || '0').split('.');
   for (var i = 0; i < 3; i++) {

@@ -283,6 +283,7 @@ function htmlPedidoFornecedor(grupo, totalItens) {
           (ref ? ' <span class="cot-ref">' + esc(ref) + '</span>' : '') + '</li>';
       }).join('') + '</ol></div>' +
     '<div class="rf-lado"><div class="contatos">' + botoes.join('') + '</div>' +
+      (typeof htmlVendedores === 'function' ? htmlVendedores(f, mensagem, 'Pedido de cotação') : '') +
       (!wa && !f.email ? '<span class="text-sm text-muted">Sem WhatsApp nem e-mail cadastrado</span>' : '') + '</div>' +
     '</li>';
 }

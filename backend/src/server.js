@@ -12,7 +12,7 @@ const { query } = require('./utils/db');
 const { migrar } = require('./utils/migrar');
 const indexacao = require('./services/indexacao.service');
 
-const VERSAO = '3.7.0';
+const VERSAO = '3.8.0';
 process.env.APP_VERSION = VERSAO;
 
 const app = express();
@@ -36,6 +36,10 @@ function origemPermitida(origem) {
   if (/^https:\/\/licitafacil[a-z0-9-]*\.onrender\.com$/.test(origem)) return true;
   return false;
 }
+
+// Envio da leitura completa do site (feita na aba do próprio site, outro domínio): aceita qualquer origem SÓ nesta rota,
+// sem cookies e com a chave temporária de envio no cabeçalho X-Coleta (o login da conta nunca sai do site do LicitaFácil)
+app.use('/api/coleta/enviar', cors({ origin: true, methods: ['POST', 'OPTIONS'], allowedHeaders: ['Content-Type', 'X-Coleta'], maxAge: 86400 }));
 
 app.use(cors({
   origin: function (origem, cb) { cb(null, origemPermitida(origem)); },
@@ -116,6 +120,7 @@ app.use('/api/etiquetas', apiLimiter, require('./routes/etiquetas'));
 app.use('/api/busca', apiLimiter, require('./routes/busca'));
 app.use('/api/extracao', apiLimiter, require('./routes/extracao'));
 app.use('/api/admin', apiLimiter, require('./routes/admin'));
+app.use('/api/coleta', require('./routes/coleta'));
 
 app.use('/api', function (req, res) { res.status(404).json({ error: 'Rota não encontrada' }); });
 

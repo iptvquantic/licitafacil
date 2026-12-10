@@ -11,8 +11,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/app.css?v=3.7.0">
-  <script src="js/utils.js?v=3.7.0"></script>
+  <link rel="stylesheet" href="css/app.css?v=3.8.0">
+  <script src="js/utils.js?v=3.8.0"></script>
 </head>
 <body>
 <a href="#conteudo" class="skip-link">Pular para o conteúdo</a>
@@ -581,6 +581,16 @@
         <textarea class="textarea" id="forn-obs" maxlength="2000" placeholder="Ex.: fios e cabos elétricos de baixa tensão; atende licitações em SP"></textarea>
         <span class="form-hint">Campos vazios são completados sozinhos quando o catálogo trouxer esses dados.</span>
       </div>
+      <section class="form-group vendedores-form" aria-labelledby="forn-vend-rotulo">
+        <div class="vendedores-form-topo">
+          <h3 class="form-label" id="forn-vend-rotulo">Vendedores e representantes <span class="text-muted">(opcional)</span></h3>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-add-contato" data-acao="add-contato">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar vendedor
+          </button>
+        </div>
+        <p class="form-hint" id="forn-contatos-vazio">Tem mais de um vendedor? Cadastre cada um com o WhatsApp dele. Na busca e na cotação aparece um botão para cada vendedor.</p>
+        <div id="forn-contatos" class="contatos-fichas"></div>
+      </section>
       <div class="form-group">
         <span class="form-label" id="forn-etq-rotulo">Etiquetas <span class="text-muted">(opcional)</span></span>
         <div id="forn-etiquetas" class="etq-seletor" role="group" aria-labelledby="forn-etq-rotulo"></div>
@@ -768,11 +778,11 @@
   </div>
 </div>
 
-<script src="js/leitor.js?v=3.7.0"></script>
-<script src="js/importador.js?v=3.7.0"></script>
-<script src="js/cotacao.js?v=3.7.0"></script>
-<script src="js/etiquetas.js?v=3.7.0"></script>
-<script src="js/site.js?v=3.7.0"></script>
-<script src="js/app.js?v=3.7.0"></script>
+<script src="js/leitor.js?v=3.8.0"></script>
+<script src="js/importador.js?v=3.8.0"></script>
+<script src="js/cotacao.js?v=3.8.0"></script>
+<script src="js/etiquetas.js?v=3.8.0"></script>
+<script src="js/site.js?v=3.8.0"></script>
+<script src="js/app.js?v=3.8.0"></script>
 </body>
 </html>
