@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.16';
+  var VERSAO = '2.17';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -146,7 +146,7 @@
   }
 
   // ─── endereços ───────────────────────────────────────────────────────────
-  var RE_FORA = /\/(wp-admin|wp-login|wp-json|feed|xmlrpc|cgi-bin|cdn-cgi)\b|\/(login|logar|entrar|sign-?in|registr|cadastr|minha-conta|my-account|conta|account|carrinho|cart|checkout|finalizar|pedido|wishlist|lista-de-desejos|favoritos|comparar|compare|busca|search|pesquisa)(\/|$|\?)|\/(blog|noticias?|news|artigos?|eventos?|imprensa|trabalhe|vagas|carreiras?|curriculo|politica|privacidade|termos|lgpd|cookies?)(\/|$)|\/(tag|author|autor|comments?|trackback|embed|amp)(\/|$)|add-to-cart=|add_to_wishlist|replytocom=|orderby=|filter_|min_price|max_price|\?s=|&s=|share=|print=|\/print\//i;
+  var RE_FORA = /\/(wp-admin|wp-login|wp-json|feed|xmlrpc|cgi-bin|cdn-cgi)\b|\/(login|logar|entrar|sign-?in|registr|cadastr|minha-conta|my-account|conta|account|carrinho|cart|checkout|finalizar|pedido|wishlist|lista-de-desejos|favoritos|comparar|compare|busca|search|pesquisa)(\/|$|\?)|\/(blog|noticias?|news|artigos?|eventos?|imprensa|trabalhe|vagas|carreiras?|curriculo|politica|privacidade|termos|lgpd|cookies?)(\/|$)|\/(tag|author|autor|comments?|trackback|embed|amp)(\/|$)|add-to-cart=|add_to_wishlist|replytocom=|orderby=|filter_|min_price|max_price|[?&](fq|sort|ordem|ordenar|ordenacao|order)=|\?s=|&s=|share=|print=|\/print\//i;
   var RE_ARQUIVO = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|mp4|mp3|avi|mov|webm|wmv|zip|rar|7z|gz|exe|dmg|apk|css|js|json|xml|rss|txt|doc|docx|xls|xlsx|ppt|pptx|csv|dwg|stp|step|igs)$/i;
   var RE_PRODUTO = /produt|product|\/p\/|\/item|catalog|cat%c3%a1logo|linha|linhas|categor|departamento|colec|collection|loja|shop|store|familia|fam%c3%adlia|modelo|portfolio|portf%c3%b3lio|solucoes|solu%c3%a7%c3%b5es|segmento|equipament|acessorio|aplicac|marcas?\b|serie|s%c3%a9rie|\.html?$/i;
   var RE_CONTATO = /contato|contact|fale|atendimento|onde-estamos|localiza|endereco|representante|revenda|vendedor|orcamento|sobre|empresa|quem-somos|institucional|about/i;
@@ -169,18 +169,26 @@
   // ─── robots.txt ──────────────────────────────────────────────────────────
   var proibidos = [];
   var sitemapsRobots = [];
+  // linhas "User-agent" seguidas formam UM grupo (ex.: "User-agent: *" e logo abaixo "User-agent: Googlebot"
+  // dividem as mesmas regras); "$" no fim da regra = fim do endereço
   function lerRobots(txt) {
-    var grupoTodos = false;
+    var grupoTodos = false, ultimaFoiAgente = false;
     String(txt || '').split(/\r?\n/).forEach(function (l) {
       var m = /^\s*([\w-]+)\s*:\s*(.*?)\s*(#.*)?$/.exec(l);
       if (!m) return;
       var k = m[1].toLowerCase();
       var v = m[2];
+      if (k === 'user-agent') {
+        grupoTodos = (ultimaFoiAgente ? grupoTodos : false) || v === '*';
+        ultimaFoiAgente = true;
+        return;
+      }
+      ultimaFoiAgente = false;
       if (k === 'sitemap' && v) sitemapsRobots.push(v);
-      else if (k === 'user-agent') grupoTodos = v === '*';
       else if (k === 'disallow' && grupoTodos && v && v !== '/') {
-        var re = v.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-        try { proibidos.push(new RegExp('^' + re + (/\$$/.test(v) ? '' : ''))); } catch (e) { /* ignora */ }
+        var fim = /\$$/.test(v);
+        var re = (fim ? v.slice(0, -1) : v).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+        try { proibidos.push(new RegExp('^' + re + (fim ? '$' : ''))); } catch (e) { /* ignora */ }
       }
     });
   }
@@ -1484,6 +1492,9 @@
       X.fase = 'nada guardado: lendo de novo';
     }
     try {
+      // 0) robots.txt antes de tudo: nenhum endereço que o site pede para não ler entra na fila
+      var rob = await pedir(ORIGEM + '/robots.txt', { tempo: 15000 });
+      if (rob.ok && rob.texto && !/<html/i.test(rob.texto.slice(0, 500))) lerRobots(rob.texto);
       // 1) a página que já está aberta (montada pelo navegador): menus, contatos, links
       R.empresa.titulo = document.title;
       R.empresa.meta = metas(document);
@@ -1518,9 +1529,7 @@
       if (/cdn\.shopify/i.test(fontes)) R.plataforma.push('shopify-arquivos');
       if (/\/wp-content\//i.test(fontes)) R.plataforma.push('wp-arquivos');
 
-      // 2) robots.txt e lojas com interface pública (catálogo completo sem abrir página por página)
-      var rob = await pedir(ORIGEM + '/robots.txt', { tempo: 15000 });
-      if (rob.ok && rob.texto && !/<html/i.test(rob.texto.slice(0, 500))) lerRobots(rob.texto);
+      // 2) lojas com interface pública (catálogo completo sem abrir página por página)
       var temApi = false;
       try { temApi = await woo(); } catch (e) { log('woo: ' + e.message); }
       if (!temApi) { try { temApi = await shopify(); } catch (e) { log('shopify: ' + e.message); } }
