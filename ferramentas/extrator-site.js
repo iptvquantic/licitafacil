@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.20';
+  var VERSAO = '2.21';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -938,7 +938,9 @@
     return limpo(String(v));
   }
   function nomeLimpo(s) {
-    var t = limpo(String(s || '').replace(/\s*[|\-–—•]\s*[^|\-–—•]{2,60}$/, function (m) {
+    s = String(s || '');
+    for (var k = 0; k < 2; k++) s = s.replace(/\s*[|\-–—•]\s*(site\s+)?(institucional|oficial|home|in[ií]cio|p[aá]gina inicial)\s*$/i, '');
+    var t = limpo(s.replace(/\s*[|\-–—•]\s*[^|\-–—•]{2,60}$/, function (m) {
       return new RegExp(BASE.split('.')[0].slice(0, 5), 'i').test(chaveTexto(m)) ? '' : m;
     }));
     return t.length > 200 ? t.slice(0, 200) : t;
@@ -984,7 +986,11 @@
       partes.push(l);
       total += l.length + 1;
     }
-    var d = partes.join(' ').replace(/\s+/g, ' ').trim();
+    var d = partes.join(' ').replace(/\s+/g, ' ').trim()
+      .replace(/\s*\b(detalhes? do produto|read more|leia mais|veja mais|saiba mais|ver mais|ver detalhes|mais detalhes)\s*[»›>→]+/gi, ' ')
+      .replace(/\s+/g, ' ').trim();
+    // "BICAMA BICAMA", "bICAMA BICAMA": a mesma palavra seguida não diz nada a mais
+    d = d.replace(/(^|[^A-Za-zÀ-ú])([A-Za-zÀ-ú]{3,})(\s+\2)+(?=$|[^A-Za-zÀ-ú])/gi, '$1$2');
     return d.length > 1500 ? d.slice(0, 1497) + '…' : d;
   }
   function codigoDe(linhas) {
@@ -1089,7 +1095,11 @@
     var fontes = { loja: 0, wordpress: 0, paginas_produto: 0, paginas_linha: 0, variacoes: 0 };
     function pagDe(url) { var k = chaveUrlSimples(url); var p = porUrl[k]; if (p) usadas[k] = 1; return p; }
     function extrasDaPagina(p) { return p ? lerTabelas(p).atributos : {}; }
-    function add(prod) { if (prod && prod.nome && prod.nome.length >= 2 && !RE_GENERICO.test(prod.nome)) produtos.push(prod); }
+    function add(prod) {
+      if (!prod || !prod.nome || prod.nome.length < 2 || RE_GENERICO.test(prod.nome)) return;
+      if (/[.!]$/.test(prod.nome) && prod.nome.split(/\s+/).length >= 8) return; // frase, não nome de produto
+      produtos.push(prod);
+    }
 
     // 1) lojas com interface pública (catálogo completo)
     var woo = R.api.woo || [];
