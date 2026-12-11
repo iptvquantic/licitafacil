@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.18';
+  var VERSAO = '2.19';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -1361,6 +1361,9 @@
       .map(curtoNome).filter(Boolean);
     var doDominio = nomeDoNucleo(nucleo);
     f.nome = candidatos.filter(function (t) { return combinaComDominio(t, nucleo); })[0] || doDominio;
+    // "Luckspuma - Institucional", "Home - Marca": o nome é só a marca
+    f.nome = f.nome.replace(/^(home|in[ií]cio|p[aá]gina inicial)\s*[-–—|:]\s*/i, '')
+      .replace(/\s*[-–—|:]\s*(site\s+)?(institucional|oficial|home|in[ií]cio|p[aá]gina inicial|loja (virtual|online|oficial))\s*$/i, '').trim() || doDominio;
     if (f.nome.length > 80) f.nome = f.nome.slice(0, 80);
     var cnpj = textoLd(org.taxID || org.vatID);
     if (!cnpjOk(cnpj)) {
@@ -1382,7 +1385,10 @@
     if (!end) { var mc = /[^\n]{0,140}\b\d{5}-?\d{3}\b[^\n]{0,40}/.exec(textos); end = mc ? limpo(mc[0]) : ''; }
     if (end) f.endereco = String(end).slice(0, 300);
     var desc = String((e.meta && (e.meta['og:description'] || e.meta.description)) || textoLd(org.description) || '').replace(/<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>/gi, ' ').replace(/&nbsp;/gi, ' ');
-    desc = desc.replace(/^\s*(home|in[ií]cio|p[aá]gina inicial)\s*[-–—|:]\s*/i, '');
+    desc = desc.replace(/^\s*(home|in[ií]cio|p[aá]gina inicial)\s*[-–—|:.]\s*/i, '').replace(/^\s*\(?\d{2}\)?\s?\d{4,5}[-\s]?\d{4}\s+/, '');
+    // aviso de formulário ("Campos com (*) são de preenchimento obrigatório") e menu copiado ("Home Empresa Nossa História … Contato") não descrevem a empresa
+    if (/campos? com \(?\*\)?|preenchimento obrigat[oó]rio|todos os campos s[aã]o/i.test(desc)) desc = '';
+    if (/\b(home|in[ií]cio)\b[^.]{0,60}\b(empresa|sobre|quem somos|nossa hist[oó]ria)\b[^.]{0,80}\b(produtos|contato|servi[cç]os|trajet[oó]ria|diretrizes)\b/i.test(desc)) desc = '';
     if (/(\b[\wÀ-ú]+(?:\s+[\wÀ-ú]+)?)(?:\s+\1){2,}/i.test(desc)) desc = '';
     // descrição do site: fora textos de rodapé e propaganda injetada (site invadido costuma ter texto de cassino/apostas)
     if (desc && !/desenvolvid[oa] por|todos os direitos|powered by|copyright|©|plataforma|loja virtual criada|site criado/i.test(desc) &&
