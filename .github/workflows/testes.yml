@@ -46,6 +46,7 @@ jobs:
           for i in $(seq 1 30); do curl -sf localhost:3000/api/health > /dev/null && break; sleep 1; done
           node testes/api.test.js || (echo '--- log da API ---'; cat api.log; exit 1)
           node testes/vendedores-coleta.test.js || (echo '--- log da API ---'; cat api.log; exit 1)
+          node testes/coleta-banco-cheio.test.js
       - name: Testar a leitura com IA (OpenRouter simulado)
         run: |
           node testes/mock-openrouter.js > mock.log 2>&1 &

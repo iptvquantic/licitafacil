@@ -17,6 +17,18 @@ class ErroColeta extends Error {
   constructor(msg, status, code) { super(msg); this.status = status || 400; this.code = code || 'COLETA'; this.amigavel = true; }
 }
 
+// Proteção do banco: o plano grátis do Supabase vai até 500 MB e, passando disso, o banco fica só leitura (o sistema
+// inteiro para de salvar). A leitura completa de site não grava nada novo acima deste limite.
+function limiteBancoMb() { return Math.max(1, parseInt(process.env.COLETA_LIMITE_BANCO_MB, 10) || 470); }
+async function conferirEspacoBanco() {
+  const r = await db.query('SELECT pg_database_size(current_database())::bigint AS b');
+  const mb = Math.round(Number(r.rows[0].b || 0) / 1048576);
+  if (mb >= limiteBancoMb()) {
+    throw new ErroColeta('O banco de dados está quase cheio (' + mb + ' MB; o plano grátis vai até 500 MB). Nada foi gravado. Veja o painel do dono.', 507, 'BANCO_CHEIO');
+  }
+  return mb;
+}
+
 function hash(token) { return crypto.createHash('sha256').update(String(token)).digest('hex'); }
 
 async function criarToken(usuarioId, dias) {
@@ -156,6 +168,9 @@ async function receberParte(usuario, corpo) {
   const produtos = Array.isArray(corpo.produtos) ? corpo.produtos.slice(0, MAX_PRODUTOS_PARTE) : [];
   const parte = Math.max(1, parseInt(corpo.parte, 10) || 1);
   const total = Math.max(parte, parseInt(corpo.total, 10) || 1);
+
+  // envio que só acrescenta produtos (cada parte) passa antes pela conferência do espaço no banco
+  if (produtos.length) await conferirEspacoBanco();
 
   const continuacao = parte > 1 && !parseInt(corpo.catalogo_id, 10);
   if (parte > 1 && !continuacao) {
