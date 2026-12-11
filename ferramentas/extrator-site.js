@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.17';
+  var VERSAO = '2.18';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -895,6 +895,28 @@
   var RE_MENU_INSTITUCIONAL = /^(clientes?|nossos clientes|obras|portf[oó]lio|certifica[cç](ões|ão)|qualidade|localiza[cç][aã]o|nossa localiza[cç][aã]o|onde estamos|como chegar|depoimentos|parceiros|equipe|nossa equipe|hist[oó]ria|miss[aã]o.*|trabalhe conosco|carreiras|vagas|imprensa|not[ií]cias|blog|artigos|dicas|sustentabilidade|responsabilidade.*|privacidade|lgpd|ouvidoria|sac|atendimento|suporte|assist[eê]ncia t[eé]cnica|downloads?|cat[aá]logos?( em pdf)?|v[ií]deos?|fotos|galeria|eventos|feiras|trabalhos|cases)$/i;
   var RE_BLOCO_GENERICO = /^(benef[ií]cios|vantagens|aplica[cç](ão|ões)|caracter[ií]sticas|diferenciais|especifica[cç](ão|ões)( t[eé]cnicas)?|como funciona|por que (escolher|comprar).*|sobre.*|miss[aã]o|vis[aã]o|valores|nossa hist[oó]ria|hist[oó]ria|depoimentos|perguntas frequentes|fale com.*|entre em contato|atendimento|endere[cç]o|hor[aá]rio.*|redes sociais|siga.*|newsletter|receba.*|certifica[cç](ões|ão)|qualidade|sustentabilidade|nossos clientes|clientes|parceiros|downloads?|cat[aá]logos?|v[ií]deos?|galeria|not[ií]cias|blog|eventos|mais vendidos|destaques|lan[cç]amentos|ofertas|novidades|categorias|marcas|produtos relacionados|veja tamb[eé]m|compartilhe|links? [uú]teis|institucional|menu|navega[cç][aã]o|informa[cç](ões|ão).*|pol[ií]ticas?.*|ajuda|suporte|login|minha conta|carrinho|pagamento.*|formas de pagamento|entrega.*|frete.*|seguran[cç]a|empresa|quem somos|a empresa|nossa empresa|unidades|onde estamos|trabalhe conosco|solicite.*|or[cç]amento.*|\d+ anos.*)$/i;
 
+  // ─── páginas e blocos de propaganda (feitos para buscador): não são produto ───
+  // seções numeradas de artigo ("5 Saco de lixo hospitalar — linha técnica", "1. Introdução"); "100L", "3M", "2 vias" não contam
+  var RE_TITULO_NUMERADO = /^\d{1,2}\s*[.)\-–—º°]?\s+(?!(?:mm|cm|m|mts?|metros?|kg|g|l|lts?|litros?|ml|v|w|kw|kva|a|kv|pol|polegadas?|x|p[cç]s?|pe[cç]as?|unidades?|un|vias?|teclas?|lugares?|portas?|gavetas?|camadas?|dobras?|furos?|fios?|pontos?|velocidades?|bocas?|tomadas?|cores?|pares?)\b)[^\d\s]/i;
+  var RE_TITULO_MARKETING = /perguntas frequentes|\bfaq\b|como (comprar|funciona|escolher|solicitar|pedir|contratar)|por ?que (escolher|comprar|contratar|a |o |somos|n[oó]s)|entrega(mos)? (para|em) todo|atendemos (todo|toda|em)|nossos (clientes|diferenciais|valores)|depoimentos?|quem somos|nossa (hist[oó]ria|miss[aã]o|equipe)|fale conosco|trabalhe conosco|solicite (seu |um |uma )?or[cç]amento|pe[cç]a (seu |um |uma )?or[cç]amento|mais barat[oa]|melhor pre[cç]o|\d+\s?% (mais|de desconto|off)|garantia de (qualidade|satisfa)| x (distribuidor|concorr|atacad)|vantagens? de (comprar|ser|contratar)|onde (estamos|comprar)|formas? de pagamento|pol[ií]tica de|aviso legal/i;
+  // página feita só para buscador: "Comprar …", "Fornecedor de …", "Fábrica de … em Campinas", "… na zona leste"
+  var RE_SEO_PREFIXO = /^(comprar|onde comprar|pre[cç]os?( de| do| da)?|valor( de| do| da)?|vendas?( de)?|loja( de)?|distribuidor(a|es|as)?( autorizad[oa]| oficial| especializad[oa])?( em| de| do| da)?|fornecedor(a|es|as)?( de| do| da)?|fabricantes?( de| do| da)?|f[aá]bricas?( de| do| da)?|ind[uú]strias?( de| do| da)?|empresas?( especializadas?| fabricantes?| distribuidoras?)?( em| de| do| da)?|representantes?( de| do| da)?|atacad(o|ista)( de)?|revenda( de)?|importador(a)?( de)?|cota[cç][aã]o( de)?)\s+/i;
+  var RE_SEO_SUFIXO = /\s+(por atacado|no atacado|atacado|pre[cç]o|barato|mais barato|com desconto|online|perto de mim|em promo[cç][aã]o)\s*$/i;
+  var RE_SEO_LOCAL = /\s+(em|na|no|nas|nos|para|pra)\s+(a\s+|o\s+)?(zona\s+(norte|sul|leste|oeste|central)|todo o (brasil|estado)|grande\s+\S+|regi[aã]o\s+(metropolitana|sul|norte|leste|oeste|central)|interior( de s[aã]o paulo| de sp| paulista)?|capital|litoral|abc( paulista)?|s[aã]o paulo|sp|rj|mg|pr|sc|rs|es|ba|go|df|pe|ce|am|pa|mt|ms|rio de janeiro|minas gerais|campinas|guarulhos|osasco|barueri|santo andr[eé]|s[aã]o bernardo( do campo)?|s[aã]o caetano( do sul)?|diadema|mau[aá]|mogi das cruzes|sorocaba|jundia[ií]|ribeir[aã]o preto|santos|s[aã]o jos[eé] dos campos|piracicaba|bauru|niter[oó]i|duque de caxias|nova igua[cç]u|s[aã]o gon[cç]alo|belo horizonte|contagem|curitiba|porto alegre|bras[ií]lia|goi[aâ]nia|salvador|recife|fortaleza|manaus|bel[eé]m|vit[oó]ria|florian[oó]polis|joinville|londrina|maring[aá]|cuiab[aá]|campo grande|natal|jo[aã]o pessoa|macei[oó]|aracaju|teresina|s[aã]o lu[ií]s|uberl[aâ]ndia|juiz de fora)(\s*[-/]\s*[a-z]{2})?\s*$/i;
+  function ehTituloSeo(t) { t = limpo(t); return RE_SEO_PREFIXO.test(t) || RE_SEO_LOCAL.test(t) || RE_SEO_SUFIXO.test(t); }
+  function baseSeo(t) {
+    var b = limpo(t);
+    for (var i = 0; i < 3; i++) b = b.replace(RE_SEO_LOCAL, '').replace(RE_SEO_SUFIXO, '').replace(RE_SEO_PREFIXO, '').trim();
+    return b;
+  }
+  // título que começa com emoji/símbolo ("🔴 Grupo A", "✔ Entrega") ou fala de compra/atendimento
+  function ehTituloDePropaganda(t) { t = limpo(t); return RE_TITULO_MARKETING.test(t) || /^[^\wÀ-ú("'“‘]/.test(t); }
+  function ehArtigo(titulos) {
+    var numerados = titulos.filter(function (t) { return RE_TITULO_NUMERADO.test(limpo(t)); }).length;
+    var propaganda = titulos.filter(function (t) { return RE_TITULO_MARKETING.test(limpo(t)); }).length;
+    return numerados >= 2 || propaganda >= 2 || (numerados >= 1 && propaganda >= 1);
+  }
+
   function chaveTexto(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
   function chaveUrlSimples(u) { try { var x = new URL(u, ORIGEM); return x.hostname.replace(/^www\d?\./, '') + (x.pathname.replace(/\/+$/, '') || '/'); } catch (e) { return String(u || ''); } }
   function cnpjOk(c) {
@@ -1011,6 +1033,15 @@
     return { atributos: atrib, variantes: variantes };
   }
 
+  function marcado(p, origem) { if (p) p._o = origem; return p; }
+  // "PlastiLixo - Fabricante de Sacos Lixo" (o título da página inicial) é o nome do site, não um produto
+  function ehTituloDoSite(nome) {
+    var k = chaveTexto(nome);
+    if (!k) return false;
+    if (k === chaveTexto((R_ATUAL && R_ATUAL.empresa && R_ATUAL.empresa.titulo) || '')) return true;
+    var marca = chaveTexto((R_ATUAL && R_ATUAL.empresa && R_ATUAL.empresa.meta && R_ATUAL.empresa.meta['og:site_name']) || '');
+    return marca.length >= 4 && k.indexOf(marca + ' ') === 0 && /\s[-–—|:]\s/.test(nome);
+  }
   function montarProduto(base, extras) {
     var p = {};
     ['nome', 'codigo', 'marca', 'categoria', 'descricao', 'preco', 'unidade'].forEach(function (c) { if (base[c]) p[c] = String(base[c]).slice(0, c === 'descricao' ? 1500 : 300); });
@@ -1033,7 +1064,9 @@
     return partes.slice(-3).join(' > ').slice(0, 200);
   }
 
+  var R_ATUAL = null;
   function organizar(R) {
+    R_ATUAL = R;
     var paginas = R.paginas || [];
     var comuns = linhasComuns(paginas);
     var urlsItens = {};
@@ -1196,11 +1229,14 @@
         var ehLinha = RE_PRODUTO.test(caminho) || menuProduto[k] || (paginas.length <= 80 && menuLinha[k]);
         if (!ehLinha || RE_CONTATO.test(caminho) || RE_FORA.test(caminho)) return;
         var nome = nomeLimpo(p.h1 || (p.meta && p.meta['og:title']) || String(p.titulo || '').split(/\s[|\-–—]\s/)[0]);
-        var nomeGenerico = !nome || nome.length < 3 || RE_GENERICO.test(nome);
+        var nomeGenerico = !nome || nome.length < 3 || RE_GENERICO.test(nome) || ehTituloDoSite(nome) || ehTituloDePropaganda(nome);
         // página que lista várias linhas em seções/cartões (título + texto, ou só o título): uma por produto
-        var blocos = (p.blocos || []).filter(function (b) {
-          return b.t && b.t.length <= 120 && !RE_GENERICO.test(b.t) && !RE_BLOCO_GENERICO.test(b.t) && !/[?:]$/.test(b.t) && !comuns[b.t.toLowerCase()];
+        // (artigo de propaganda — seções numeradas, perguntas frequentes, "por que comprar" — não é lista de produtos)
+        var artigo = ehArtigo((p.blocos || []).map(function (b) { return b.t || ''; }));
+        var blocos = artigo ? [] : (p.blocos || []).filter(function (b) {
+          return b.t && b.t.length <= 120 && !RE_GENERICO.test(b.t) && !RE_BLOCO_GENERICO.test(b.t) && !/[?:]$/.test(b.t) && !comuns[b.t.toLowerCase()] && !ehTituloDePropaganda(b.t);
         });
+        if (artigo) fontes.artigos = (fontes.artigos || 0) + 1;
         if (nomeGenerico && blocos.length < 3) return; // "Produtos", "Nossas linhas"… só valem pela lista de linhas
         var lin = textoUtil(p, comuns, nome);
         var desc = descricaoDe(lin);
@@ -1210,13 +1246,13 @@
         var base = { nome: nome, codigo: codigoDe(lin), categoria: categoriaDaTrilha(p.trilha, nome) || menuProduto[k] || '', descricao: desc, atributos: tab.atributos, url: p.url };
         if (blocos.length >= 3) {
           blocos.forEach(function (b) {
-            add(montarProduto({ nome: nomeLimpo(b.t), codigo: codigoDe(String(b.x || '').split('\n')), categoria: nomeGenerico ? '' : nome, descricao: descricaoDe(String(b.x || '').split('\n')), url: p.url }));
+            add(marcado(montarProduto({ nome: nomeLimpo(b.t), codigo: codigoDe(String(b.x || '').split('\n')), categoria: nomeGenerico ? '' : nome, descricao: descricaoDe(String(b.x || '').split('\n')), url: p.url }), 'bloco'));
             fontes.blocos = (fontes.blocos || 0) + 1;
           });
         } else if (tab.variantes.length >= 2) {
           tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: nome + ' — ' + v.rotulo, codigo: '' }), v.atributos)); fontes.variacoes++; });
         } else {
-          add(montarProduto(base));
+          add(marcado(montarProduto(base), 'linha'));
         }
         fontes.paginas_linha++;
       });
@@ -1246,11 +1282,36 @@
       }
     }
 
+    // 4b) páginas feitas para buscador ("Comprar …", "Fornecedor de …", "… em Campinas", "… na zona leste"): com 3 ou mais,
+    // cada assunto fica uma vez só, com o nome limpo ("Papel higiênico"); marca sozinha ("Distribuidor autorizado ABB") sai
+    var seoIdx = [];
+    produtos.forEach(function (p, i) { if ((p._o === 'linha' || p._o === 'bloco') && ehTituloSeo(p.nome)) seoIdx.push(i); });
+    if (seoIdx.length >= 3) {
+      var titulosSeo = seoIdx.map(function (i) { return chaveTexto(produtos[i].nome); });
+      var jaTem = {};
+      produtos.forEach(function (p, i) { if (seoIdx.indexOf(i) < 0) jaTem[chaveTexto(p.nome)] = 1; });
+      var porBase = {};
+      produtos = produtos.filter(function (p, i) {
+        if (seoIdx.indexOf(i) < 0) return true;
+        var base = baseSeo(p.nome);
+        var kb = chaveTexto(base);
+        if (!base || kb.split(' ').length < 2 || jaTem[kb] || porBase[kb]) return false;
+        porBase[kb] = 1;
+        p.nome = base.charAt(0).toUpperCase() + base.slice(1);
+        // descrição que é só a lista das outras páginas de propaganda não descreve nada
+        var dk = chaveTexto(p.descricao || '');
+        if (titulosSeo.filter(function (t) { return t && dk.indexOf(t) >= 0; }).length >= 3) delete p.descricao;
+        return true;
+      });
+      fontes.propaganda = seoIdx.length;
+    }
+
     // 5) sem repetidos (mesmo nome e código)
     var vistos = {};
     var codigos = {};
     var unicos = [];
     produtos.forEach(function (p) {
+      delete p._o;
       var k = chaveTexto(p.nome) + '|' + chaveTexto(p.codigo);
       var kc = chaveTexto(p.codigo).replace(/ /g, '');
       if (vistos[k] || (kc.length >= 3 && codigos[kc])) return;
@@ -1321,6 +1382,7 @@
     if (!end) { var mc = /[^\n]{0,140}\b\d{5}-?\d{3}\b[^\n]{0,40}/.exec(textos); end = mc ? limpo(mc[0]) : ''; }
     if (end) f.endereco = String(end).slice(0, 300);
     var desc = String((e.meta && (e.meta['og:description'] || e.meta.description)) || textoLd(org.description) || '').replace(/<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>/gi, ' ').replace(/&nbsp;/gi, ' ');
+    desc = desc.replace(/^\s*(home|in[ií]cio|p[aá]gina inicial)\s*[-–—|:]\s*/i, '');
     if (/(\b[\wÀ-ú]+(?:\s+[\wÀ-ú]+)?)(?:\s+\1){2,}/i.test(desc)) desc = '';
     // descrição do site: fora textos de rodapé e propaganda injetada (site invadido costuma ter texto de cassino/apostas)
     if (desc && !/desenvolvid[oa] por|todos os direitos|powered by|copyright|©|plataforma|loja virtual criada|site criado/i.test(desc) &&
