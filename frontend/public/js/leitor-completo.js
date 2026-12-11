@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.14';
+  var VERSAO = '2.16';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -25,6 +25,8 @@
   function log(msg) { X.erros.length < 200 && X.erros.push(String(msg).slice(0, 300)); }
   function agora() { return Date.now() - INICIO; }
   function tempoAcabou() { return agora() > CFG.tempoMaxMs; }
+  // sem repetidos, sem depender do 3º argumento do filter (o Prototype.js não passa a lista)
+  function semRepetir(arr) { var out = []; for (var i = 0; i < (arr || []).length; i++) if (out.indexOf(arr[i]) < 0) out.push(arr[i]); return out; }
   // soma sem Array.prototype.reduce (o Prototype.js 1.6 troca o reduce por outra coisa)
   function soma(arr, fn) { var t = 0; for (var i = 0; i < (arr || []).length; i++) t += fn(arr[i]) || 0; return t; }
   function lista(nl) { var a = []; if (!nl) return a; for (var i = 0; i < nl.length; i++) a.push(nl[i]); return a; }
@@ -395,7 +397,8 @@
     var el = doc.querySelector('[class*="breadcrumb"],[id*="breadcrumb"],nav[aria-label*="read"],.woocommerce-breadcrumb,.breadcrumbs,.trilha,[class*="caminho"]');
     if (!el) return '';
     var partes = AP.map.call(el.querySelectorAll('a,span,li'), function (a) { return limpo(a.textContent); })
-      .filter(function (t, i, arr) { return t && t.length < 80 && arr.indexOf(t) === i && !/^[>/»›|•·-]$/.test(t); });
+      .filter(function (t) { return t && t.length < 80 && !/^[>/»›|•·-]$/.test(t); });
+    partes = semRepetir(partes);
     return partes.length ? partes.join(' > ').slice(0, 400) : curto(el.textContent, 300);
   }
 
@@ -793,13 +796,15 @@
           var item = proximo();
           if (!item) break;
           ativos++;
-          lerUma(item).then(function () { ativos--; tocar(); });
+          lerUma(item).catch(function (e) { falhaDaPagina(item, e); }).then(function () { ativos--; tocar(); });
         }
         if (ativos === 0) fim();
       }
       tocar();
     });
   }
+  // erro numa página não pode parar a leitura (antes o rastreio ficava parado para sempre)
+  function falhaDaPagina(item, e) { X.falhas++; if (X.erros.length < 30) X.erros.push('página ' + String(item && item.url || '').slice(0, 120) + ': ' + String(e && e.message || e).slice(0, 160)); }
   function lerUma(item) {
     return (CFG.pausaMs ? dormir(CFG.pausaMs) : Promise.resolve()).then(function () { return pedir(item.url, { tempo: 30000 }); }).then(function (r) {
       // site pediu calma (429/503): diminui o ritmo, espera e tenta a mesma página de novo
@@ -1114,7 +1119,7 @@
         var tab = pg ? lerTabelas(pg) : { atributos: {}, variantes: [] };
         var acf = {};
         Object.keys(it.acf || {}).forEach(function (k) { var v = it.acf[k]; if (typeof v === 'string' || typeof v === 'number') { var t = limpo(htmlParaTexto(String(v))); if (t && t.length <= 400 && !/^https?:/.test(t)) acf[k.replace(/[_-]+/g, ' ')] = t; } });
-        var base = { nome: nomeLimpo(it.nome), codigo: codigoDe(lin), categoria: termos.filter(function (t, i, a) { return a.indexOf(t) === i; }).slice(0, 3).join(' | ') || g.nome,
+        var base = { nome: nomeLimpo(it.nome), codigo: codigoDe(lin), categoria: semRepetir(termos).slice(0, 3).join(' | ') || g.nome,
           descricao: descricaoDe(lin) || limpo(it.resumo || ''), atributos: Object.assign({}, acf, tab.atributos), url: it.url };
         if (tab.variantes.length >= 2) tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: base.nome + ' — ' + v.rotulo, codigo: '' }), v.atributos)); fontes.variacoes++; });
         else add(montarProduto(base));
