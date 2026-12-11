@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.15';
+  var VERSAO = '2.16';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -26,7 +26,7 @@
   function agora() { return Date.now() - INICIO; }
   function tempoAcabou() { return agora() > CFG.tempoMaxMs; }
   // sem repetidos, sem depender do 3º argumento do filter (o Prototype.js não passa a lista)
-  function unicos(arr) { var out = []; for (var i = 0; i < (arr || []).length; i++) if (out.indexOf(arr[i]) < 0) out.push(arr[i]); return out; }
+  function semRepetir(arr) { var out = []; for (var i = 0; i < (arr || []).length; i++) if (out.indexOf(arr[i]) < 0) out.push(arr[i]); return out; }
   // soma sem Array.prototype.reduce (o Prototype.js 1.6 troca o reduce por outra coisa)
   function soma(arr, fn) { var t = 0; for (var i = 0; i < (arr || []).length; i++) t += fn(arr[i]) || 0; return t; }
   function lista(nl) { var a = []; if (!nl) return a; for (var i = 0; i < nl.length; i++) a.push(nl[i]); return a; }
@@ -398,7 +398,7 @@
     if (!el) return '';
     var partes = AP.map.call(el.querySelectorAll('a,span,li'), function (a) { return limpo(a.textContent); })
       .filter(function (t) { return t && t.length < 80 && !/^[>/»›|•·-]$/.test(t); });
-    partes = unicos(partes);
+    partes = semRepetir(partes);
     return partes.length ? partes.join(' > ').slice(0, 400) : curto(el.textContent, 300);
   }
 
@@ -1119,7 +1119,7 @@
         var tab = pg ? lerTabelas(pg) : { atributos: {}, variantes: [] };
         var acf = {};
         Object.keys(it.acf || {}).forEach(function (k) { var v = it.acf[k]; if (typeof v === 'string' || typeof v === 'number') { var t = limpo(htmlParaTexto(String(v))); if (t && t.length <= 400 && !/^https?:/.test(t)) acf[k.replace(/[_-]+/g, ' ')] = t; } });
-        var base = { nome: nomeLimpo(it.nome), codigo: codigoDe(lin), categoria: unicos(termos).slice(0, 3).join(' | ') || g.nome,
+        var base = { nome: nomeLimpo(it.nome), codigo: codigoDe(lin), categoria: semRepetir(termos).slice(0, 3).join(' | ') || g.nome,
           descricao: descricaoDe(lin) || limpo(it.resumo || ''), atributos: Object.assign({}, acf, tab.atributos), url: it.url };
         if (tab.variantes.length >= 2) tab.variantes.forEach(function (v) { add(montarProduto(Object.assign({}, base, { nome: base.nome + ' — ' + v.rotulo, codigo: '' }), v.atributos)); fontes.variacoes++; });
         else add(montarProduto(base));
