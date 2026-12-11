@@ -39,7 +39,9 @@ var CHAVES_ATRIBUTOS = { atributos: 1, attributes: 1, specs: 1, especificacoes: 
 function limparTexto(v, max) {
   if (v == null) return '';
   if (typeof v === 'object') return '';
-  var s = String(v).replace(/\*\*|__/g, '').replace(/\s+/g, ' ').trim();
+  // marcações HTML que alguns sites põem na descrição (<p><strong>…) saem; "< 10 mm" e "<1kV>" ficam
+  var s = String(v).replace(/<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>/gi, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&')
+    .replace(/\*\*|__/g, '').replace(/\s+/g, ' ').trim();
   s = leitor.limparValor(s);
   if (!s) return '';
   max = max || LIMITE_CAMPO;
@@ -132,6 +134,8 @@ function formatarCNPJ(c) {
 function formatarTelefone(t) {
   var d = digitos(t);
   if (/^0[3589]00\d{7}$/.test(d)) return d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+  // zero de discagem antes do DDD: 021 2580-1946 → (21) 2580-1946
+  if (/^0[1-9][1-9]\d{8,9}$/.test(d)) d = d.slice(1);
   if (/^400\d{5}$/.test(d)) return d.slice(0, 4) + '-' + d.slice(4);
   if (d.length === 13 && d.slice(0, 2) === '55') d = d.slice(2);
   if (d.length === 12 && d.slice(0, 2) === '55') d = d.slice(2);
@@ -238,6 +242,7 @@ function normalizarFornecedor(obj) {
     f.email = emailValido(em) ? em : '';
   }
   if (f.site) f.site = normalizarSite(f.site);
+  if (f.nome) f.nome = f.nome.replace(/^(.{3,}?)\s*\1$/i, '$1').replace(/[\s\-–—|:•·,]+$/, '').trim(); // "Acústica rioAcústica rio", "Metalsul -"
   if (f.nome && /^(n[aã]o informado|desconhecido|fornecedor|empresa)$/i.test(f.nome)) f.nome = '';
   var listaContatos = obj.contatos || obj.vendedores || obj.representantes;
   if (Array.isArray(listaContatos)) f.contatos = normalizarContatos(listaContatos);

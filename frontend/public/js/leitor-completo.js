@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.11';
+  var VERSAO = '2.14';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -25,6 +25,23 @@
   function log(msg) { X.erros.length < 200 && X.erros.push(String(msg).slice(0, 300)); }
   function agora() { return Date.now() - INICIO; }
   function tempoAcabou() { return agora() > CFG.tempoMaxMs; }
+  // soma sem Array.prototype.reduce (o Prototype.js 1.6 troca o reduce por outra coisa)
+  function soma(arr, fn) { var t = 0; for (var i = 0; i < (arr || []).length; i++) t += fn(arr[i]) || 0; return t; }
+  function lista(nl) { var a = []; if (!nl) return a; for (var i = 0; i < nl.length; i++) a.push(nl[i]); return a; }
+  var AP = {
+    forEach: { call: function (nl, fn, ctx) { var a = lista(nl); for (var i = 0; i < a.length; i++) fn.call(ctx, a[i], i, a); } },
+    map: { call: function (nl, fn, ctx) { var a = lista(nl); var r = []; for (var i = 0; i < a.length; i++) r.push(fn.call(ctx, a[i], i, a)); return r; } },
+    filter: { call: function (nl, fn, ctx) { var a = lista(nl); var r = []; for (var i = 0; i < a.length; i++) if (fn.call(ctx, a[i], i, a)) r.push(a[i]); return r; } },
+    slice: { call: function (nl, ini, fim) { var a = lista(nl); var r = []; var n = a.length; ini = ini == null ? 0 : (ini < 0 ? Math.max(n + ini, 0) : Math.min(ini, n)); fim = fim == null ? n : (fim < 0 ? Math.max(n + fim, 0) : Math.min(fim, n)); for (var i = ini; i < fim; i++) r.push(a[i]); return r; } }
+  };
+  // JSON sem o toJSON que bibliotecas antigas (Prototype.js) põem nos arrays
+  function jsonSeguro(o) {
+    var guardados = [];
+    [Array.prototype, Object.prototype, String.prototype, Number.prototype, Boolean.prototype].forEach(function (pr) {
+      if (Object.prototype.hasOwnProperty.call(pr, 'toJSON')) { guardados.push([pr, pr.toJSON]); try { delete pr.toJSON; } catch (e) { /* ok */ } }
+    });
+    try { return JSON.stringify(o); } finally { guardados.forEach(function (g) { g[0].toJSON = g[1]; }); }
+  }
   function limpo(s) { return String(s == null ? '' : s).replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/[ \t\f\v]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim(); }
   function curto(s, n) { s = limpo(s); return s.length > n ? s.slice(0, n) : s; }
   function mesmoSite(host) { return String(host || '').toLowerCase().replace(/^www\d?\./, '') === BASE; }
@@ -177,7 +194,7 @@
       saida.push(n);
       ['@graph', 'itemListElement', 'item', 'hasVariant', 'mainEntity', 'about'].forEach(function (k) { if (n[k] && typeof n[k] === 'object') visitar(n[k], prof + 1); });
     }
-    Array.prototype.forEach.call(doc.querySelectorAll('script[type*="ld+json"]'), function (s) {
+    AP.forEach.call(doc.querySelectorAll('script[type*="ld+json"]'), function (s) {
       var t = (s.textContent || '').trim();
       if (!t) return;
       try { visitar(JSON.parse(t), 0); } catch (e) {
@@ -203,10 +220,10 @@
   }
   function microdados(doc) {
     var lista = [];
-    Array.prototype.forEach.call(doc.querySelectorAll('[itemtype*="schema.org/Product"]'), function (el) {
+    AP.forEach.call(doc.querySelectorAll('[itemtype*="schema.org/Product"]'), function (el) {
       if (lista.length > 50) return;
       var p = {};
-      Array.prototype.forEach.call(el.querySelectorAll('[itemprop]'), function (c) {
+      AP.forEach.call(el.querySelectorAll('[itemprop]'), function (c) {
         var k = c.getAttribute('itemprop');
         if (!k || p[k]) return;
         var v = c.getAttribute('content') || c.getAttribute('value') || (/^(META|LINK)$/.test(c.tagName) ? c.getAttribute('href') : textoDe(c, 2000));
@@ -218,7 +235,7 @@
   }
   function metas(doc) {
     var m = {};
-    Array.prototype.forEach.call(doc.querySelectorAll('meta[property],meta[name]'), function (el) {
+    AP.forEach.call(doc.querySelectorAll('meta[property],meta[name]'), function (el) {
       var k = (el.getAttribute('property') || el.getAttribute('name') || '').toLowerCase();
       if (/^(og:(type|title|description|site_name)|product:|description$|keywords$|generator$|twitter:(title|description|data\d|label\d))/.test(k)) {
         var v = el.getAttribute('content');
@@ -238,7 +255,7 @@
   }
   function semMolduras(el) {
     var c = el.cloneNode(true);
-    Array.prototype.forEach.call(c.querySelectorAll('header,footer,nav,aside,script,style,noscript,svg,iframe,form[role=search],[class*="cookie"],[id*="cookie"],[class*="newsletter"],[class*="breadcrumb"],[class*="share"],[class*="social"],[class*="menu"],[id*="menu"],[class*="modal"],[class*="popup"]'), function (x) {
+    AP.forEach.call(c.querySelectorAll('header,footer,nav,aside,script,style,noscript,svg,iframe,form[role=search],[class*="cookie"],[id*="cookie"],[class*="newsletter"],[class*="breadcrumb"],[class*="share"],[class*="social"],[class*="menu"],[id*="menu"],[class*="modal"],[class*="popup"]'), function (x) {
       if (x !== c) x.remove();
     });
     return c;
@@ -246,20 +263,20 @@
 
   function tabelas(el) {
     var saida = [];
-    Array.prototype.forEach.call(el.querySelectorAll('table'), function (t) {
+    AP.forEach.call(el.querySelectorAll('table'), function (t) {
       if (saida.length >= 12 || t.querySelector('table')) return; // tabela de diagramação (tem outra dentro): fica só a de dentro
       var linhas = [];
-      Array.prototype.forEach.call(t.querySelectorAll('tr'), function (tr) {
+      AP.forEach.call(t.querySelectorAll('tr'), function (tr) {
         if (linhas.length >= 150) return;
-        var cels = Array.prototype.map.call(tr.querySelectorAll('th,td'), function (c) { return curto(textoDe(c, 400), 300); });
+        var cels = AP.map.call(tr.querySelectorAll('th,td'), function (c) { return curto(textoDe(c, 400), 300); });
         if (cels.length && cels.some(function (x) { return x; })) linhas.push(cels.slice(0, 16));
       });
       if (linhas.length) saida.push(linhas);
     });
-    Array.prototype.forEach.call(el.querySelectorAll('dl'), function (dl) {
+    AP.forEach.call(el.querySelectorAll('dl'), function (dl) {
       if (saida.length >= 16) return;
       var linhas = [];
-      Array.prototype.forEach.call(dl.querySelectorAll('dt'), function (dt) {
+      AP.forEach.call(dl.querySelectorAll('dt'), function (dt) {
         var dd = dt.nextElementSibling;
         if (dd && dd.tagName === 'DD') linhas.push([curto(textoDe(dt, 200), 150), curto(textoDe(dd, 600), 500)]);
       });
@@ -270,7 +287,7 @@
   // Blocos de conteúdo (título h2–h5 + o texto que vem logo depois): sites que listam as linhas de produto em seções ou cartões
   function blocosDe(el) {
     var saida = [];
-    Array.prototype.forEach.call(el.querySelectorAll('h2,h3,h4,h5'), function (h) {
+    AP.forEach.call(el.querySelectorAll('h2,h3,h4,h5'), function (h) {
       if (saida.length >= 80) return;
       var titulo = curto(textoDe(h, 300), 150);
       if (!titulo || titulo.length < 3) return;
@@ -298,7 +315,7 @@
       var alvos = [];
       var vistosId = {};
       var aqui = location.pathname.replace(/\/+$/, '');
-      Array.prototype.forEach.call(doc.querySelectorAll('a[href*="#"]'), function (a) {
+      AP.forEach.call(doc.querySelectorAll('a[href*="#"]'), function (a) {
         var href = a.getAttribute('href') || '';
         var i = href.indexOf('#');
         var antes = href.slice(0, i).replace(/^https?:\/\/[^/]+/i, '');
@@ -313,7 +330,7 @@
       });
       if (alvos.length < 2) return saida;
       alvos.sort(function (a, b) { return a.el === b.el ? 0 : (a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1); });
-      var todos = Array.prototype.slice.call(doc.querySelectorAll('h1,h2,h3,h4,h5,h6'));
+      var todos = AP.slice.call(doc.querySelectorAll('h1,h2,h3,h4,h5,h6'));
       alvos.forEach(function (al, n) {
         if (!RE_SECAO_PRODUTO.test(al.rotulo + ' ' + al.id) || saida.length >= 300) return;
         var fim = alvos[n + 1] ? alvos[n + 1].el : null;
@@ -359,11 +376,11 @@
   }
   function selecoes(el) {
     var saida = [];
-    Array.prototype.forEach.call(el.querySelectorAll('select'), function (s) {
+    AP.forEach.call(el.querySelectorAll('select'), function (s) {
       if (saida.length >= 8) return;
       var nome = s.getAttribute('data-attribute_name') || s.getAttribute('name') || s.id || '';
       var rot = s.id && el.querySelector('label[for="' + s.id.replace(/"/g, '') + '"]');
-      var ops = Array.prototype.map.call(s.querySelectorAll('option'), function (o) { return curto(o.textContent, 120); })
+      var ops = AP.map.call(s.querySelectorAll('option'), function (o) { return curto(o.textContent, 120); })
         .filter(function (o) { return o && !/^(escolha|selecione|choose|select|--)/i.test(o); });
       if (ops.length && ops.length <= 200) saida.push({ nome: curto((rot && rot.textContent) || nome, 80), opcoes: ops.slice(0, 120) });
     });
@@ -377,7 +394,7 @@
     }
     var el = doc.querySelector('[class*="breadcrumb"],[id*="breadcrumb"],nav[aria-label*="read"],.woocommerce-breadcrumb,.breadcrumbs,.trilha,[class*="caminho"]');
     if (!el) return '';
-    var partes = Array.prototype.map.call(el.querySelectorAll('a,span,li'), function (a) { return limpo(a.textContent); })
+    var partes = AP.map.call(el.querySelectorAll('a,span,li'), function (a) { return limpo(a.textContent); })
       .filter(function (t, i, arr) { return t && t.length < 80 && arr.indexOf(t) === i && !/^[>/»›|•·-]$/.test(t); });
     return partes.length ? partes.join(' > ').slice(0, 400) : curto(el.textContent, 300);
   }
@@ -430,7 +447,7 @@
     var baseDoc = doc.querySelector('base[href]');
     var b = base;
     if (baseDoc) { try { b = new URL(baseDoc.getAttribute('href'), base).href; } catch (e) { /* mantém */ } }
-    Array.prototype.forEach.call((raiz || doc).querySelectorAll('a[href]'), function (a) {
+    AP.forEach.call((raiz || doc).querySelectorAll('a[href]'), function (a) {
       var href = a.getAttribute('href');
       if (!href || /^(#|mailto:|tel:|javascript:|data:|sms:|whatsapp:)/i.test(href)) return;
       var u;
@@ -446,7 +463,7 @@
   }
 
   function contatosDe(doc, texto, url) {
-    Array.prototype.forEach.call(doc.querySelectorAll('a[href]'), function (a) {
+    AP.forEach.call(doc.querySelectorAll('a[href]'), function (a) {
       var h = a.getAttribute('href') || '';
       if (/^tel:/i.test(h)) { var t = decodeURIComponentSeguro(h.slice(4)).trim(); if (t && R.empresa.tel.indexOf(t) < 0 && R.empresa.tel.length < 40) R.empresa.tel.push(t); }
       else if (/^mailto:/i.test(h)) { var e = decodeURIComponentSeguro(h.slice(7).split('?')[0]).trim().toLowerCase(); if (/@/.test(e) && R.empresa.email.indexOf(e) < 0 && R.empresa.email.length < 40) R.empresa.email.push(e); }
@@ -527,8 +544,8 @@
   function menusDe(doc) {
     var conts = doc.querySelectorAll('nav,header,[class*="menu"],[id*="menu"],[class*="departament"],[class*="categor"]');
     var vistos = {};
-    Array.prototype.forEach.call(conts, function (c) {
-      Array.prototype.forEach.call(c.querySelectorAll('a[href]'), function (a) {
+    AP.forEach.call(conts, function (c) {
+      AP.forEach.call(c.querySelectorAll('a[href]'), function (a) {
         if (R.menus.length >= 800) return;
         var t = curto(a.textContent || a.getAttribute('title') || '', 100);
         var h = a.getAttribute('href') || '';
@@ -639,7 +656,7 @@
           });
         }
         return ler().then(function () { if (lista.length) R.api.wp.push({ tipo: t.slug, nome: t.name, itens: lista }); });
-      }).then(function () { return R.api.wp.reduce(function (s, g) { return s + g.itens.length; }, 0) > 0; });
+      }).then(function () { return soma(R.api.wp, function (g) { return g.itens.length; }) > 0; });
     });
   }
 
@@ -730,11 +747,11 @@
         var produto = /product|produto|item|loja|shop|catalog/i.test(url);
         R.sitemaps.push(url);
         var filhos = [];
-        Array.prototype.forEach.call(doc.getElementsByTagName('sitemap'), function (s) {
+        AP.forEach.call(doc.getElementsByTagName('sitemap'), function (s) {
           var loc = s.getElementsByTagName('loc')[0];
           if (loc && loc.textContent) filhos.push(loc.textContent.trim());
         });
-        Array.prototype.forEach.call(doc.getElementsByTagName('url'), function (s) {
+        AP.forEach.call(doc.getElementsByTagName('url'), function (s) {
           var loc = s.getElementsByTagName('loc')[0];
           if (loc && loc.textContent) urls.push({ url: loc.textContent.trim(), produto: produto });
         });
@@ -862,6 +879,7 @@
   var RE_LIXO_LINHA = /^(compartilh|tweet|pin it|whatsapp$|facebook$|instagram$|comprar$|adicionar|quantidade|qtd|esgotado|avise-me|indispon[ií]vel|ver mais$|saiba mais$|clique aqui$|leia mais$|cep\b|frete\b|\d+x de |parcel|r\$\s*[\d.,]+\s*$|em estoque$|sku:?$|c[oó]digo:?$|ref\.?:?$|categoria:?$|tags?:?$|-$|\|$)/i;
   var RE_CODIGO = /(?:^|[\s|(])(?:c[oó]d(?:igo)?\.?(?:\s+(?:do\s+)?(?:produto|item|fabricante|refer[eê]ncia|ref\.?))?|ref(?:er[eê]ncia)?\.?|sku|part\s*number|p\/n|modelo)\s*[:#º°.\-–]*\s*([A-Za-z0-9][A-Za-z0-9.\-\/]{0,24}[A-Za-z0-9])/i;
   var RE_PRECO = /R\$\s*\d/;
+  var RE_MENU_INSTITUCIONAL = /^(clientes?|nossos clientes|obras|portf[oó]lio|certifica[cç](ões|ão)|qualidade|localiza[cç][aã]o|nossa localiza[cç][aã]o|onde estamos|como chegar|depoimentos|parceiros|equipe|nossa equipe|hist[oó]ria|miss[aã]o.*|trabalhe conosco|carreiras|vagas|imprensa|not[ií]cias|blog|artigos|dicas|sustentabilidade|responsabilidade.*|privacidade|lgpd|ouvidoria|sac|atendimento|suporte|assist[eê]ncia t[eé]cnica|downloads?|cat[aá]logos?( em pdf)?|v[ií]deos?|fotos|galeria|eventos|feiras|trabalhos|cases)$/i;
   var RE_BLOCO_GENERICO = /^(benef[ií]cios|vantagens|aplica[cç](ão|ões)|caracter[ií]sticas|diferenciais|especifica[cç](ão|ões)( t[eé]cnicas)?|como funciona|por que (escolher|comprar).*|sobre.*|miss[aã]o|vis[aã]o|valores|nossa hist[oó]ria|hist[oó]ria|depoimentos|perguntas frequentes|fale com.*|entre em contato|atendimento|endere[cç]o|hor[aá]rio.*|redes sociais|siga.*|newsletter|receba.*|certifica[cç](ões|ão)|qualidade|sustentabilidade|nossos clientes|clientes|parceiros|downloads?|cat[aá]logos?|v[ií]deos?|galeria|not[ií]cias|blog|eventos|mais vendidos|destaques|lan[cç]amentos|ofertas|novidades|categorias|marcas|produtos relacionados|veja tamb[eé]m|compartilhe|links? [uú]teis|institucional|menu|navega[cç][aã]o|informa[cç](ões|ão).*|pol[ií]ticas?.*|ajuda|suporte|login|minha conta|carrinho|pagamento.*|formas de pagamento|entrega.*|frete.*|seguran[cç]a|empresa|quem somos|a empresa|nossa empresa|unidades|onde estamos|trabalhe conosco|solicite.*|or[cç]amento.*|\d+ anos.*)$/i;
 
   function chaveTexto(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
@@ -1151,12 +1169,18 @@
     // 4) site institucional (sem loja): cada página de linha/produto vira um produto com a descrição do site
     if (produtos.length < 5) {
       var menuProduto = {};
-      (R.menus || []).forEach(function (m) { if (RE_PRODUTO.test(m.url) || /produt|linha|solu|categor|catalog/i.test(m.texto)) menuProduto[chaveUrlSimples(m.url)] = m.texto; });
+      var menuLinha = {};
+      (R.menus || []).forEach(function (m) {
+        if (RE_PRODUTO.test(m.url) || /produt|linha|solu|categor|catalog/i.test(m.texto)) menuProduto[chaveUrlSimples(m.url)] = m.texto;
+        // site pequeno sem loja: item do menu que não é página institucional costuma ser uma linha de produto (ex.: "Mangueiras hidráulicas")
+        var tm = limpo(m.texto || '');
+        if (tm.length >= 4 && tm.length <= 60 && !RE_GENERICO.test(tm) && !RE_BLOCO_GENERICO.test(tm) && !RE_MENU_INSTITUCIONAL.test(tm) && !RE_CONTATO.test(m.url || '')) menuLinha[chaveUrlSimples(m.url)] = tm;
+      });
       paginas.forEach(function (p, idx) {
         var k = chaveUrlSimples(p.url);
         if (usadas[k] || idx === 0) return;
         var caminho = decodeURIComponentSeguro(k.replace(/^[^/]*/, ''));
-        var ehLinha = RE_PRODUTO.test(caminho) || menuProduto[k];
+        var ehLinha = RE_PRODUTO.test(caminho) || menuProduto[k] || (paginas.length <= 80 && menuLinha[k]);
         if (!ehLinha || RE_CONTATO.test(caminho) || RE_FORA.test(caminho)) return;
         var nome = nomeLimpo(p.h1 || (p.meta && p.meta['og:title']) || String(p.titulo || '').split(/\s[|\-–—]\s/)[0]);
         var nomeGenerico = !nome || nome.length < 3 || RE_GENERICO.test(nome);
@@ -1224,19 +1248,45 @@
     return { produtos: unicos.slice(0, 30000), fontes: fontes, precosPublicos: precosPublicos };
   }
 
+  // título de página de erro/bloqueio nunca vira nome de empresa
+  var RE_PAGINA_ERRO = /indispon[ií]vel|fora de servi[cç]o|em manuten[cç][aã]o|p[aá]gina n[aã]o encontrada|not found|\b40[34]\b|\b50[023]\b|forbidden|access denied|acesso negado|suspected activity|attention required|just a moment|checking your browser|em constru[cç][aã]o|under construction|account suspended|conta suspensa|for sale|[àa] venda|^index of /i;
+  // "lojapettour.com.br" → "pettour"; "b2b.issam.com.br" → "issam"
+  function nucleoDominio() {
+    var partes = BASE.split('.');
+    var i = 0;
+    while (i < partes.length - 2 && /^(www\d?|loja|b2b|shop|store|m|marketing|site|app|portal|catalogo)$/.test(partes[i])) i++;
+    return String(partes[i] || partes[0] || '').replace(/^(loja|site|grupo)(?=[a-z]{4,})/, '');
+  }
+  function nomeDoNucleo(n) {
+    var t = String(n || '').replace(/[-_]+/g, ' ').trim();
+    if (t.replace(/ /g, '').length <= 4) return t.toUpperCase();
+    return t.replace(/(^|\s)([a-z0-9])/g, function (m, a, b) { return a + b.toUpperCase(); });
+  }
+  // o nome combina com o domínio quando os dois têm um pedaço em comum de 5+ letras (ou o domínio inteiro, se curto)
+  function combinaComDominio(nome, nucleo) {
+    var a = chaveTexto(nome).replace(/ /g, '');
+    var b = String(nucleo || '').replace(/[^a-z0-9]/g, '');
+    if (!a || !b) return false;
+    var min = Math.min(5, b.length);
+    for (var i = 0; i + min <= b.length; i++) if (a.indexOf(b.slice(i, i + min)) >= 0) return true;
+    return false;
+  }
   function fornecedorDe(R) {
     var e = R.empresa || {};
     var org = (e.orgs || []).filter(function (o) { return o && (o.name || o.legalName); })[0] || {};
     var textos = [e.rodape || ''].concat((e.textos || []).map(function (t) { return t.texto; })).join('\n');
     var f = {};
-    // nome curto da empresa (nunca uma frase do título): nome do site > parte do título com o domínio > dados estruturados > domínio
-    var curtoNome = function (t) { t = limpo(t); return t && t.length >= 2 && t.length <= 45 && !RE_GENERICO.test(t) && !/\s(é|e|de|da|do|com|para|em|há|desde)\s.*\s(é|de|da|do|com|para|em)\s/i.test(t) && !/[.!?]$/.test(t) ? t : ''; };
+    // nome curto da empresa (nunca uma frase do título nem página de erro), de preferência o que combina com o domínio
+    var semDobro = function (t) { return limpo(t).replace(/^(.{3,}?)\s*\1$/i, '$1').replace(/[\s\-–—|:•·,]+$/, '').trim(); };
+    var curtoNome = function (t) { t = semDobro(t); return t && t.length >= 2 && t.length <= 45 && !RE_GENERICO.test(t) && !RE_PAGINA_ERRO.test(t) && !/\s(é|e|de|da|do|com|para|em|há|desde)\s.*\s(é|de|da|do|com|para|em)\s/i.test(t) && !/[.!?]$/.test(t) ? t : ''; };
     var titulo = String(e.titulo || '').split(/\s+[|\-–—:•·]\s+|\s*[|–—]\s*/).map(limpo).filter(function (t) { return t.length >= 2 && t.length <= 80 && !RE_GENERICO.test(t); });
-    var raiz = BASE.split('.')[0].replace(/[^a-z0-9]/g, '').slice(0, 5);
-    var doTitulo = titulo.filter(function (t) { return curtoNome(t) && chaveTexto(t).replace(/ /g, '').indexOf(raiz) >= 0; })[0] || '';
-    var site = curtoNome(e.meta && e.meta['og:site_name']);
-    var doDominio = BASE.split('.')[0].replace(/^(www|loja|b2b)$/, '').replace(/[-_]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
-    f.nome = site || doTitulo || curtoNome(textoLd(org.name)) || curtoNome(textoLd(org.legalName)) || curtoNome(titulo[0]) || doDominio;
+    var nucleo = nucleoDominio();
+    var copy = /(?:©|&copy;|copyright)\s*(?:\d{4}\s*(?:[-–]\s*\d{4})?\s*)?(?:por\s+)?([A-ZÀ-Ú0-9][^|\n.,;©]{2,45})/i.exec(e.rodape || '');
+    var orgs = (e.orgs || []).filter(function (o) { return o && !/person/i.test(String(o['@type'] || '')); });
+    var candidatos = [e.meta && e.meta['og:site_name']].concat(titulo, orgs.map(function (o) { return textoLd(o.name); }), orgs.map(function (o) { return textoLd(o.legalName); }), [copy ? copy[1] : ''])
+      .map(curtoNome).filter(Boolean);
+    var doDominio = nomeDoNucleo(nucleo);
+    f.nome = candidatos.filter(function (t) { return combinaComDominio(t, nucleo); })[0] || doDominio;
     if (f.nome.length > 80) f.nome = f.nome.slice(0, 80);
     var cnpj = textoLd(org.taxID || org.vatID);
     if (!cnpjOk(cnpj)) {
@@ -1257,7 +1307,8 @@
     if (end && typeof end === 'object') end = [end.streetAddress, end.addressLocality, end.addressRegion, end.postalCode].map(textoLd).filter(Boolean).join(', ');
     if (!end) { var mc = /[^\n]{0,140}\b\d{5}-?\d{3}\b[^\n]{0,40}/.exec(textos); end = mc ? limpo(mc[0]) : ''; }
     if (end) f.endereco = String(end).slice(0, 300);
-    var desc = (e.meta && (e.meta['og:description'] || e.meta.description)) || textoLd(org.description);
+    var desc = String((e.meta && (e.meta['og:description'] || e.meta.description)) || textoLd(org.description) || '').replace(/<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>/gi, ' ').replace(/&nbsp;/gi, ' ');
+    if (/(\b[\wÀ-ú]+(?:\s+[\wÀ-ú]+)?)(?:\s+\1){2,}/i.test(desc)) desc = '';
     // descrição do site: fora textos de rodapé e propaganda injetada (site invadido costuma ter texto de cassino/apostas)
     if (desc && !/desenvolvid[oa] por|todos os direitos|powered by|copyright|©|plataforma|loja virtual criada|site criado/i.test(desc) &&
       !/gir[iı]ş|bahis|casino|cassino|apostas?|\bbet\b|slot|escort|viagra|porn|loan|crypto|hakk[iı]nda|ü|ş|ğ|ı/i.test(desc) && desc.length >= 20) f.especialidade = limpo(desc).slice(0, 300);
@@ -1313,7 +1364,7 @@
       var r = null;
       for (var t = 0; t < 4; t++) {
         r = await pedir(api + '/api/coleta/enviar', { method: 'POST', json: true, tempo: 120000,
-          headers: { 'Content-Type': 'application/json', 'X-Coleta': cfg.token }, body: JSON.stringify(corpo) });
+          headers: { 'Content-Type': 'application/json', 'X-Coleta': cfg.token }, body: jsonSeguro(corpo) });
         if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429)) break;
         await dormir(5000 * (t + 1));
       }
@@ -1343,7 +1394,7 @@
   function baixar() {
     var res = X.resultado;
     if (!res) return 'ainda lendo';
-    var blob = new Blob([JSON.stringify(res)], { type: 'application/json' });
+    var blob = new Blob([jsonSeguro(res)], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = nomeArquivo();
@@ -1367,7 +1418,7 @@
     return abrirBanco().then(function (db) {
       return new Promise(function (ok) {
         var tx = db.transaction('dados', 'readwrite');
-        tx.objectStore('dados').put(JSON.stringify(res), 'resultado');
+        tx.objectStore('dados').put(jsonSeguro(res), 'resultado');
         tx.oncomplete = function () { ok(true); };
         tx.onerror = function () { ok(false); };
       });
@@ -1453,7 +1504,7 @@
       var ehSpa = vivoTexto > 400 && homeHtmlTexto < Math.min(300, vivoTexto * 0.15);
       if (ehSpa) R.plataforma.push('montado-por-javascript');
       // plataforma pelos arquivos que a página carrega (não pelo texto, que pode citar qualquer coisa)
-      var fontes = Array.prototype.map.call(document.querySelectorAll('script[src],link[href]'), function (el) { return el.getAttribute('src') || el.getAttribute('href') || ''; }).join(' ');
+      var fontes = AP.map.call(document.querySelectorAll('script[src],link[href]'), function (el) { return el.getAttribute('src') || el.getAttribute('href') || ''; }).join(' ');
       if (window.LOJA_ID || /awsli\.com\.br|lojaintegrada/i.test(fontes)) R.plataforma.push('loja-integrada');
       if ((window.LS && window.LS.store) || /nuvemshop|tiendanube|d26lpennugtm8s/i.test(fontes)) R.plataforma.push('nuvemshop');
       if (/tcdn\.com\.br|traycorp|tray\.com\.br/i.test(fontes)) R.plataforma.push('tray');
@@ -1481,7 +1532,7 @@
       if (ehSpa && CFG.spa) {
         await rastrear(Math.min(limite, 60));
         var lidasDireto = R.paginas.slice(1).filter(function (p) { return !p.spa; });
-        var media = lidasDireto.length ? lidasDireto.reduce(function (s2, p) { return s2 + p.texto.length; }, 0) / lidasDireto.length : 0;
+        var media = lidasDireto.length ? soma(lidasDireto, function (p) { return p.texto.length; }) / lidasDireto.length : 0;
         if (X.paginasProduto >= 3 || media > 600) await rastrear(limite); // o HTML direto tem conteúdo: segue normal
         else await rastrearSpa(Math.min(limite, 160));
       } else {
@@ -1490,7 +1541,7 @@
       R.estatisticas = Object.assign(R.estatisticas, {
         paginas_lidas: X.lidas, paginas_guardadas: R.paginas.length, paginas_produto: X.paginasProduto, falhas: X.falhas,
         na_fila: X.naFila, produtos_api: X.produtosApi, tempo_ms: agora(), tempo_esgotado: tempoAcabou(), limite_paginas: limite,
-        wp_itens: R.api.wp.reduce(function (s, g2) { return s + g2.itens.length; }, 0), home_html_texto: homeHtmlTexto, home_vivo_texto: vivoTexto,
+        wp_itens: soma(R.api.wp, function (g2) { return g2.itens.length; }), home_html_texto: homeHtmlTexto, home_vivo_texto: vivoTexto,
         completo: !tempoAcabou() && X.naFila === 0
       });
       X.fase = 'pronto';

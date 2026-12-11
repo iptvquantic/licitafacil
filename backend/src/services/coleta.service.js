@@ -106,7 +106,7 @@ async function corrigirFornecedor(fornecedorId, dominio, corrigir) {
   const sets = [];
   const vals = [];
   const feitos = [];
-  if (corrigir.nome && String(corrigir.nome).trim()) { vals.push(String(corrigir.nome).trim().slice(0, 255)); sets.push('nome = $' + vals.length); feitos.push('nome'); }
+  if (corrigir.nome && String(corrigir.nome).trim() && !RE_PAGINA_ERRO.test(String(corrigir.nome))) { vals.push(String(corrigir.nome).trim().slice(0, 255)); sets.push('nome = $' + vals.length); feitos.push('nome'); }
   if (corrigir.especialidade != null) { vals.push(String(corrigir.especialidade).trim().slice(0, 2000) || null); sets.push('observacoes = $' + vals.length); feitos.push('especialidade'); }
   if (!sets.length) return [];
   vals.push(fornecedorId);
@@ -135,6 +135,20 @@ async function etiquetarPorNome(usuarioId, fornecedorId, nomes) {
 
 // Recebe uma parte da leitura do site. Parte 1: acha (ou cria) o fornecedor e cria o catálogo "Site <domínio>".
 // Partes seguintes: acrescentam produtos ao mesmo catálogo.
+// Título de página de erro/bloqueio não é nome de empresa (ex.: "Site indisponível", "A loja está temporariamente fora de serviço")
+const RE_PAGINA_ERRO = /indispon[ií]vel|fora de servi[cç]o|em manuten[cç][aã]o|p[aá]gina n[aã]o encontrada|not found|\b40[34]\b|\b50[023]\b|forbidden|access denied|acesso negado|suspected activity|attention required|just a moment|checking your browser|em constru[cç][aã]o|under construction|account suspended|conta suspensa|for sale|[àa] venda|^index of /i;
+
+// "kagiva.com.br" → "Kagiva"; "lojapettour.com.br" → "Pettour"; "csl.com.br" → "CSL"
+function nomeDoDominio(dominio) {
+  const partes = String(dominio || '').toLowerCase().split('.');
+  let i = 0;
+  while (i < partes.length - 2 && /^(www\d?|loja|b2b|shop|store|m|marketing|site|app|portal|catalogo)$/.test(partes[i])) i++;
+  const base = (partes[i] || partes[0] || '').replace(/^(loja|site|grupo)(?=[a-z]{4,})/, '').replace(/[-_]+/g, ' ').trim();
+  if (!base) return 'Fornecedor ' + dominio;
+  if (base.replace(/ /g, '').length <= 4) return base.toUpperCase();
+  return base.replace(/(^|\s)([a-z0-9])/g, function (m, a, b) { return a + b.toUpperCase(); });
+}
+
 async function receberParte(usuario, corpo) {
   corpo = corpo || {};
   const dominio = dominioDe(corpo.dominio);
@@ -157,6 +171,7 @@ async function receberParte(usuario, corpo) {
   }
 
   const dados = extrator.normalizarFornecedor(corpo.fornecedor || {}) || {};
+  if (!dados.nome || RE_PAGINA_ERRO.test(dados.nome)) dados.nome = nomeDoDominio(dominio);
   if (!dados.site) dados.site = 'https://' + (corpo.www ? 'www.' : '') + dominio;
   const relatorio = String(corpo.relatorio || '').slice(0, 280);
   const achado = await acharFornecedor(db, usuario.id, dominio, dados);
@@ -173,7 +188,10 @@ async function receberParte(usuario, corpo) {
       }
       // releitura vazia (site fora do ar, bloqueado ou mudou): não apaga o catálogo anterior nem mexe no fornecedor
       if (!produtos.length && total === 1) {
-        return { ok: true, fornecedor_id: achado.id, fornecedor_criado: false, catalogo_id: null, produtos: 0, repetidos: 0, mantido: true,
+        // só com pedido explícito (forcar): a leitura automática nunca renomeia com base numa página vazia
+        const nomeCerto = corpo.corrigir && typeof corpo.corrigir === 'object' && corpo.corrigir.forcar === true ? String(corpo.corrigir.nome || '').trim() : '';
+        const corr = nomeCerto.length >= 2 && !RE_PAGINA_ERRO.test(nomeCerto) ? await corrigirFornecedor(achado.id, dominio, { nome: nomeCerto }) : [];
+        return { ok: true, fornecedor_id: achado.id, fornecedor_criado: false, catalogo_id: null, produtos: 0, repetidos: 0, mantido: true, corrigido: corr,
           motivo: antigos.length ? 'leitura vazia: o catálogo anterior foi mantido' : 'leitura vazia' };
       }
       for (const a of antigos) await db.query('DELETE FROM catalogos WHERE id = $1 AND fornecedor_id = $2', [a.id, achado.id]);
@@ -221,4 +239,4 @@ async function receberParte(usuario, corpo) {
   return Object.assign({ ok: true, parte: parte, total: total, motivo: achado ? achado.motivo : null, repetidos: repetidos, corrigido: corrigidos }, out);
 }
 
-module.exports = { criarToken, usarToken, receberParte, ErroColeta, dominioDe, MAX_PRODUTOS_PARTE };
+module.exports = { criarToken, usarToken, receberParte, ErroColeta, dominioDe, nomeDoDominio, RE_PAGINA_ERRO, MAX_PRODUTOS_PARTE };

@@ -133,6 +133,19 @@ async function api(method, caminho, body, token, cab) {
   check(r.s === 201 && (r.j.corrigido || []).indexOf('nome') >= 0, 'corrige o nome do fornecedor criado pela leitura', r.j);
   r = await api('GET', '/api/fornecedores/' + FE, null, A);
   check(r.j.nome === 'Isomix Isopor' && !r.j.observacoes, 'nome corrigido e descrição limpa', { n: r.j.nome, o: r.j.observacoes });
+  // página de erro não vira nome de empresa; nome pode ser corrigido sem reler o site; HTML e zero de discagem saem
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'kagivateste.com.br', parte: 1, total: 1, produtos: [],
+    fornecedor: { nome: 'Site indisponível', telefone: '02125801946', especialidade: '<p><strong>Bolas</strong> e tatames</p>' } }, null, { 'X-Coleta': CH });
+  check(r.s === 201 && r.j.fornecedor_criado === true, 'site fora do ar: cadastra o fornecedor', r.j);
+  const FK = r.j.fornecedor_id;
+  r = await api('GET', '/api/fornecedores/' + FK, null, A);
+  check(r.j.nome === 'Kagivateste' && r.j.telefone === '(21) 2580-1946' && r.j.observacoes === 'Bolas e tatames', 'nome pelo domínio, telefone sem o zero e descrição sem HTML', { n: r.j.nome, t: r.j.telefone, o: r.j.observacoes });
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'kagivateste.com.br', parte: 1, total: 1, produtos: [], substituir: true, corrigir: { nome: 'Kagiva Esportes', forcar: true } }, null, { 'X-Coleta': CH });
+  r = await api('GET', '/api/fornecedores/' + FK, null, A);
+  check(r.j.nome === 'Kagiva Esportes', 'nome corrigido sem reler o site', r.j.nome);
+  r = await api('POST', '/api/coleta/enviar', { dominio: 'kagivateste.com.br', parte: 1, total: 1, produtos: [], substituir: true, corrigir: { nome: 'Página não encontrada', forcar: true } }, null, { 'X-Coleta': CH });
+  r = await api('GET', '/api/fornecedores/' + FK, null, A);
+  check(r.j.nome === 'Kagiva Esportes', 'título de página de erro não troca o nome', r.j.nome);
   r = await api('GET', '/api/fornecedores', null, B);
   check(r.s === 200 && r.j.total === 0, 'nada do envio aparece na outra conta', r.j && r.j.total);
   // CORS: as outras rotas continuam fechadas para sites de fora

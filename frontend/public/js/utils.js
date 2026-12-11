@@ -248,6 +248,7 @@ function formatPhone(tel) {
   var n = String(tel).replace(/\D/g, '');
   if (/^0[3589]00\d{7}$/.test(n)) return n.slice(0, 4) + ' ' + n.slice(4, 7) + ' ' + n.slice(7); // 0800 / 0300
   if (/^400\d{5}$/.test(n)) return n.slice(0, 4) + '-' + n.slice(4); // 4004-0001
+  if (/^0[1-9][1-9]\d{8,9}$/.test(n)) n = n.slice(1); // 021 2580-1946 (zero de discagem)
   if (n.length === 13 && n.slice(0, 2) === '55') n = n.slice(2);
   if (n.length === 11) return '(' + n.slice(0, 2) + ') ' + n.slice(2, 7) + '-' + n.slice(7);
   if (n.length === 10) return '(' + n.slice(0, 2) + ') ' + n.slice(2, 6) + '-' + n.slice(6);
