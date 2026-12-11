@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.13';
+  var VERSAO = '2.14';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -25,6 +25,8 @@
   function log(msg) { X.erros.length < 200 && X.erros.push(String(msg).slice(0, 300)); }
   function agora() { return Date.now() - INICIO; }
   function tempoAcabou() { return agora() > CFG.tempoMaxMs; }
+  // soma sem Array.prototype.reduce (o Prototype.js 1.6 troca o reduce por outra coisa)
+  function soma(arr, fn) { var t = 0; for (var i = 0; i < (arr || []).length; i++) t += fn(arr[i]) || 0; return t; }
   function lista(nl) { var a = []; if (!nl) return a; for (var i = 0; i < nl.length; i++) a.push(nl[i]); return a; }
   var AP = {
     forEach: { call: function (nl, fn, ctx) { var a = lista(nl); for (var i = 0; i < a.length; i++) fn.call(ctx, a[i], i, a); } },
@@ -654,7 +656,7 @@
           });
         }
         return ler().then(function () { if (lista.length) R.api.wp.push({ tipo: t.slug, nome: t.name, itens: lista }); });
-      }).then(function () { return R.api.wp.reduce(function (s, g) { return s + g.itens.length; }, 0) > 0; });
+      }).then(function () { return soma(R.api.wp, function (g) { return g.itens.length; }) > 0; });
     });
   }
 
@@ -1530,7 +1532,7 @@
       if (ehSpa && CFG.spa) {
         await rastrear(Math.min(limite, 60));
         var lidasDireto = R.paginas.slice(1).filter(function (p) { return !p.spa; });
-        var media = lidasDireto.length ? lidasDireto.reduce(function (s2, p) { return s2 + p.texto.length; }, 0) / lidasDireto.length : 0;
+        var media = lidasDireto.length ? soma(lidasDireto, function (p) { return p.texto.length; }) / lidasDireto.length : 0;
         if (X.paginasProduto >= 3 || media > 600) await rastrear(limite); // o HTML direto tem conteúdo: segue normal
         else await rastrearSpa(Math.min(limite, 160));
       } else {
@@ -1539,7 +1541,7 @@
       R.estatisticas = Object.assign(R.estatisticas, {
         paginas_lidas: X.lidas, paginas_guardadas: R.paginas.length, paginas_produto: X.paginasProduto, falhas: X.falhas,
         na_fila: X.naFila, produtos_api: X.produtosApi, tempo_ms: agora(), tempo_esgotado: tempoAcabou(), limite_paginas: limite,
-        wp_itens: R.api.wp.reduce(function (s, g2) { return s + g2.itens.length; }, 0), home_html_texto: homeHtmlTexto, home_vivo_texto: vivoTexto,
+        wp_itens: soma(R.api.wp, function (g2) { return g2.itens.length; }), home_html_texto: homeHtmlTexto, home_vivo_texto: vivoTexto,
         completo: !tempoAcabou() && X.naFila === 0
       });
       X.fase = 'pronto';
