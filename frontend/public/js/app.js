@@ -2421,7 +2421,13 @@ function renderAdminResumo(r) {
   if (r._erro) { html('adm-kpis', caixaErro(msgErro(r._erro, 'Não foi possível carregar o resumo.'), 'admin-atualizar')); return; }
   var itens = [['Clientes', r.usuarios], ['Em teste', r.em_teste], ['Pagantes ativos', r.pagantes], ['Vencidos', r.vencidos],
     ['Novos (7 dias)', r.novos_7d], ['Fornecedores', r.fornecedores], ['Produtos', r.produtos], ['Pagamentos a confirmar', r.pagamentos_pendentes]];
-  html('adm-kpis', itens.map(function (i) { return '<div class="kpi"><div class="v">' + numero(i[1]) + '</div><div class="l">' + esc(i[0]) + '</div></div>'; }).join(''));
+  var kpis = itens.map(function (i) { return '<div class="kpi"><div class="v">' + numero(i[1]) + '</div><div class="l">' + esc(i[0]) + '</div></div>'; });
+  // tamanho do banco: o plano grátis do Supabase vai até 500 MB (passando disso o banco fica só leitura)
+  if (r.banco_mb != null) {
+    kpis.push('<div class="kpi"><div class="v">' + numero(r.banco_mb) + ' MB</div><div class="l">' +
+      esc(r.banco_mb >= 400 ? 'Banco de dados — atenção: o grátis vai até 500 MB' : 'Banco de dados (grátis até 500 MB)') + '</div></div>');
+  }
+  html('adm-kpis', kpis.join(''));
   var badge = $('nav-admin-badge');
   badge.textContent = r.pagamentos_pendentes ? String(r.pagamentos_pendentes) : '';
   mostrar(badge, !!r.pagamentos_pendentes);
@@ -2770,7 +2776,7 @@ window.addEventListener('error', function (ev) {
 });
 
 // ─── Versão nova publicada: avisa para atualizar (a tela aberta há horas continua com o código antigo) ───
-var VERSAO_APP = '3.8.7'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
+var VERSAO_APP = '3.8.8'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
 function compararVersao(a, b) {
   var x = String(a || '0').split('.'), y = String(b || '0').split('.');
   for (var i = 0; i < 3; i++) {

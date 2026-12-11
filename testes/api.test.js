@@ -278,6 +278,7 @@ async function api(method, path, body, token) {
   check(r.j.plano === 'mensal' && r.j.dias_restantes === 30 && !r.j.pagamento_pendente, 'B com plano mensal de 30 dias', r.j);
   r = await api('GET', '/api/admin/resumo', null, ADM);
   check(r.s === 200 && r.j.usuarios >= 3, 'resumo admin', r.j);
+  check(typeof r.j.banco_mb === 'number' && r.j.banco_mb > 0 && !('banco_bytes' in r.j), 'resumo admin mostra o tamanho do banco em MB', r.j);
   r = await api('GET', '/api/admin/diagnostico', null, ADM);
   check(r.s === 200 && r.j.banco.ok === true, 'diagnóstico admin', r.j.banco);
   r = await api('GET', '/api/admin/backup', null, ADM);

@@ -23,8 +23,13 @@ router.get('/resumo', async (req, res) => {
       " (SELECT count(*) FROM catalogos WHERE status = 'processado')::int AS catalogos," +
       ' (SELECT count(*) FROM produtos)::int AS produtos,' +
       " (SELECT count(*) FROM pagamentos WHERE status = 'pendente')::int AS pagamentos_pendentes," +
-      " (SELECT count(*) FROM usuarios WHERE criado_em > NOW() - INTERVAL '7 days')::int AS novos_7d");
-    res.json(r.rows[0]);
+      " (SELECT count(*) FROM usuarios WHERE criado_em > NOW() - INTERVAL '7 days')::int AS novos_7d," +
+      ' pg_database_size(current_database())::bigint AS banco_bytes');
+    const linha = r.rows[0];
+    // tamanho do banco em MB (o plano grátis do Supabase vai até 500 MB; passando disso o banco fica só leitura)
+    linha.banco_mb = Math.round(Number(linha.banco_bytes || 0) / 1048576);
+    delete linha.banco_bytes;
+    res.json(linha);
   } catch (err) {
     console.error('[admin] resumo:', err.message);
     res.status(500).json({ error: 'Erro ao carregar o resumo' });
