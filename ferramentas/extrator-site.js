@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.19';
+  var VERSAO = '2.20';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -1563,6 +1563,22 @@
       // 0) robots.txt antes de tudo: nenhum endereço que o site pede para não ler entra na fila
       var rob = await pedir(ORIGEM + '/robots.txt', { tempo: 15000 });
       if (rob.ok && rob.texto && !/<html/i.test(rob.texto.slice(0, 500))) lerRobots(rob.texto);
+      // 0b) o site leva os links para o outro endereço (www ↔ sem www): daqui o navegador bloqueia a leitura de lá
+      var gemeo = /^www\./i.test(location.hostname) ? location.hostname.slice(4) : 'www.' + location.hostname;
+      var nAqui = 0, nGemeo = 0;
+      AP.forEach.call(document.querySelectorAll('a[href]'), function (a) {
+        try { var h = new URL(a.href, location.href).hostname; if (h === location.hostname) nAqui++; else if (h === gemeo) nGemeo++; } catch (e) { /* ignora */ }
+      });
+      if (nGemeo >= 10 && nGemeo > nAqui * 2) {
+        var gemeoHost = gemeo + (location.port ? ':' + location.port : '');
+        var teste = await pedir(location.protocol + '//' + gemeoHost + '/', { tempo: 10000 }).catch(function () { return { ok: false }; });
+        if (!teste.ok) {
+          X.envio = { erro: 'os links deste site levam para ' + gemeo + '. Abra ' + location.protocol + '//' + gemeoHost + location.pathname + ' e clique em "Ler site inteiro" de novo; nada foi enviado.', code: 'OUTRO_ENDERECO', parte: 0, total: 0 };
+          X.fase = 'nada enviado';
+          X.rodando = false;
+          return;
+        }
+      }
       // 1) a página que já está aberta (montada pelo navegador): menus, contatos, links
       R.empresa.titulo = document.title;
       R.empresa.meta = metas(document);
