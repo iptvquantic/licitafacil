@@ -11,7 +11,7 @@
   if (window.__lf && window.__lf.rodando) return;
   var CFG = Object.assign({ maxPaginas: 2500, tempoMaxMs: 14 * 60000, paralelo: 6, baixar: false, maxApi: 30000, spa: true,
     maxPaginasLoja: 20000, tempoMaxLojaMs: 45 * 60000 }, window.__lfCfg || {});
-  var VERSAO = '2.12';
+  var VERSAO = '2.13';
   var INICIO = Date.now();
   var ORIGEM = location.origin;
   var HOST = location.hostname.toLowerCase();
@@ -1246,19 +1246,45 @@
     return { produtos: unicos.slice(0, 30000), fontes: fontes, precosPublicos: precosPublicos };
   }
 
+  // título de página de erro/bloqueio nunca vira nome de empresa
+  var RE_PAGINA_ERRO = /indispon[ií]vel|fora de servi[cç]o|em manuten[cç][aã]o|p[aá]gina n[aã]o encontrada|not found|\b40[34]\b|\b50[023]\b|forbidden|access denied|acesso negado|suspected activity|attention required|just a moment|checking your browser|em constru[cç][aã]o|under construction|account suspended|conta suspensa|for sale|[àa] venda|^index of /i;
+  // "lojapettour.com.br" → "pettour"; "b2b.issam.com.br" → "issam"
+  function nucleoDominio() {
+    var partes = BASE.split('.');
+    var i = 0;
+    while (i < partes.length - 2 && /^(www\d?|loja|b2b|shop|store|m|marketing|site|app|portal|catalogo)$/.test(partes[i])) i++;
+    return String(partes[i] || partes[0] || '').replace(/^(loja|site|grupo)(?=[a-z]{4,})/, '');
+  }
+  function nomeDoNucleo(n) {
+    var t = String(n || '').replace(/[-_]+/g, ' ').trim();
+    if (t.replace(/ /g, '').length <= 4) return t.toUpperCase();
+    return t.replace(/(^|\s)([a-z0-9])/g, function (m, a, b) { return a + b.toUpperCase(); });
+  }
+  // o nome combina com o domínio quando os dois têm um pedaço em comum de 5+ letras (ou o domínio inteiro, se curto)
+  function combinaComDominio(nome, nucleo) {
+    var a = chaveTexto(nome).replace(/ /g, '');
+    var b = String(nucleo || '').replace(/[^a-z0-9]/g, '');
+    if (!a || !b) return false;
+    var min = Math.min(5, b.length);
+    for (var i = 0; i + min <= b.length; i++) if (a.indexOf(b.slice(i, i + min)) >= 0) return true;
+    return false;
+  }
   function fornecedorDe(R) {
     var e = R.empresa || {};
     var org = (e.orgs || []).filter(function (o) { return o && (o.name || o.legalName); })[0] || {};
     var textos = [e.rodape || ''].concat((e.textos || []).map(function (t) { return t.texto; })).join('\n');
     var f = {};
-    // nome curto da empresa (nunca uma frase do título): nome do site > parte do título com o domínio > dados estruturados > domínio
-    var curtoNome = function (t) { t = limpo(t); return t && t.length >= 2 && t.length <= 45 && !RE_GENERICO.test(t) && !/\s(é|e|de|da|do|com|para|em|há|desde)\s.*\s(é|de|da|do|com|para|em)\s/i.test(t) && !/[.!?]$/.test(t) ? t : ''; };
+    // nome curto da empresa (nunca uma frase do título nem página de erro), de preferência o que combina com o domínio
+    var semDobro = function (t) { return limpo(t).replace(/^(.{3,}?)\s*\1$/i, '$1').replace(/[\s\-–—|:•·,]+$/, '').trim(); };
+    var curtoNome = function (t) { t = semDobro(t); return t && t.length >= 2 && t.length <= 45 && !RE_GENERICO.test(t) && !RE_PAGINA_ERRO.test(t) && !/\s(é|e|de|da|do|com|para|em|há|desde)\s.*\s(é|de|da|do|com|para|em)\s/i.test(t) && !/[.!?]$/.test(t) ? t : ''; };
     var titulo = String(e.titulo || '').split(/\s+[|\-–—:•·]\s+|\s*[|–—]\s*/).map(limpo).filter(function (t) { return t.length >= 2 && t.length <= 80 && !RE_GENERICO.test(t); });
-    var raiz = BASE.split('.')[0].replace(/[^a-z0-9]/g, '').slice(0, 5);
-    var doTitulo = titulo.filter(function (t) { return curtoNome(t) && chaveTexto(t).replace(/ /g, '').indexOf(raiz) >= 0; })[0] || '';
-    var site = curtoNome(e.meta && e.meta['og:site_name']);
-    var doDominio = BASE.split('.')[0].replace(/^(www|loja|b2b)$/, '').replace(/[-_]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
-    f.nome = site || doTitulo || curtoNome(textoLd(org.name)) || curtoNome(textoLd(org.legalName)) || curtoNome(titulo[0]) || doDominio;
+    var nucleo = nucleoDominio();
+    var copy = /(?:©|&copy;|copyright)\s*(?:\d{4}\s*(?:[-–]\s*\d{4})?\s*)?(?:por\s+)?([A-ZÀ-Ú0-9][^|\n.,;©]{2,45})/i.exec(e.rodape || '');
+    var orgs = (e.orgs || []).filter(function (o) { return o && !/person/i.test(String(o['@type'] || '')); });
+    var candidatos = [e.meta && e.meta['og:site_name']].concat(titulo, orgs.map(function (o) { return textoLd(o.name); }), orgs.map(function (o) { return textoLd(o.legalName); }), [copy ? copy[1] : ''])
+      .map(curtoNome).filter(Boolean);
+    var doDominio = nomeDoNucleo(nucleo);
+    f.nome = candidatos.filter(function (t) { return combinaComDominio(t, nucleo); })[0] || doDominio;
     if (f.nome.length > 80) f.nome = f.nome.slice(0, 80);
     var cnpj = textoLd(org.taxID || org.vatID);
     if (!cnpjOk(cnpj)) {
@@ -1279,7 +1305,8 @@
     if (end && typeof end === 'object') end = [end.streetAddress, end.addressLocality, end.addressRegion, end.postalCode].map(textoLd).filter(Boolean).join(', ');
     if (!end) { var mc = /[^\n]{0,140}\b\d{5}-?\d{3}\b[^\n]{0,40}/.exec(textos); end = mc ? limpo(mc[0]) : ''; }
     if (end) f.endereco = String(end).slice(0, 300);
-    var desc = (e.meta && (e.meta['og:description'] || e.meta.description)) || textoLd(org.description);
+    var desc = String((e.meta && (e.meta['og:description'] || e.meta.description)) || textoLd(org.description) || '').replace(/<\/?[a-z][a-z0-9]*(?:\s[^<>]*)?\/?>/gi, ' ').replace(/&nbsp;/gi, ' ');
+    if (/(\b[\wÀ-ú]+(?:\s+[\wÀ-ú]+)?)(?:\s+\1){2,}/i.test(desc)) desc = '';
     // descrição do site: fora textos de rodapé e propaganda injetada (site invadido costuma ter texto de cassino/apostas)
     if (desc && !/desenvolvid[oa] por|todos os direitos|powered by|copyright|©|plataforma|loja virtual criada|site criado/i.test(desc) &&
       !/gir[iı]ş|bahis|casino|cassino|apostas?|\bbet\b|slot|escort|viagra|porn|loan|crypto|hakk[iı]nda|ü|ş|ğ|ı/i.test(desc) && desc.length >= 20) f.especialidade = limpo(desc).slice(0, 300);
