@@ -34,7 +34,9 @@ class ErroSite extends Error {
 
 // ─── Endereço e segurança ────────────────────────────────────────────────────
 function normalizarUrl(entrada) {
-  let s = String(entrada == null ? '' : entrada).trim().replace(/^[<("'\s]+|[>)"'\s]+$/g, '');
+  let s = String(entrada == null ? '' : entrada).trim();
+  if (s.length > 520) throw new ErroSite('Endereço longo demais.', 'URL', 400); // antes de qualquer conta com o texto
+  s = s.replace(/^[<("'\s]+|[>)"'\s]+$/g, '');
   if (!s) throw new ErroSite('Cole o endereço do site do fornecedor.', 'URL', 400);
   if (s.length > 500) throw new ErroSite('Endereço longo demais.', 'URL', 400);
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s.replace(/^\/+/, '');

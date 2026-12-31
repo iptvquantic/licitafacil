@@ -12,7 +12,7 @@ const { query } = require('./utils/db');
 const { migrar } = require('./utils/migrar');
 const indexacao = require('./services/indexacao.service');
 
-const VERSAO = '3.9.0';
+const VERSAO = '3.9.1';
 process.env.APP_VERSION = VERSAO;
 
 const app = express();
@@ -20,7 +20,11 @@ const PORT = process.env.PORT || 3000;
 
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
-app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(helmet({
+  // a API só devolve dados: nada do que ela responde pode rodar script nem abrir dentro de outra página (a CSP do site fica no vercel.json)
+  contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'none'"] } },
+  crossOriginEmbedderPolicy: false, crossOriginResourcePolicy: { policy: 'cross-origin' }
+}));
 
 // ─── CORS: só o site oficial, prévias do próprio projeto e desenvolvimento local ─
 const origensFixas = [process.env.FRONTEND_URL, 'https://licitafacil-one.vercel.app']

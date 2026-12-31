@@ -27,6 +27,14 @@ async function api(method, caminho, body, token) {
   check(bloqueados.every(site.ipBloqueado), 'bloqueia endereços internos (IPv4, IPv6 e IPv4 dentro de IPv6)', bloqueados.filter(ip => !site.ipBloqueado(ip)));
   check(liberados.every(ip => !site.ipBloqueado(ip)), 'libera endereços públicos', liberados.filter(site.ipBloqueado));
   check(site.normalizarUrl('www.fornecedor.com.br/produtos#topo').href === 'https://www.fornecedor.com.br/produtos', 'completa https:// e tira o #');
+  {
+    const t0 = Date.now(); let cod = '';
+    try { site.normalizarUrl('a' + ' '.repeat(2000000) + 'b'); } catch (e) { cod = e.code + e.status; }
+    check(cod === 'URL400' && Date.now() - t0 < 300, 'texto gigante no lugar do endereço: recusa na hora, sem prender o servidor', [cod, Date.now() - t0]);
+    const ext = require('../backend/src/services/extrator.service');
+    const m = ext.mesclarFornecedores([{ nome: 'constructor' }, { nome: 'constructor' }, { nome: 'Outra' }]);
+    check(m && m.nome === 'constructor' && ({}).polluted === undefined, 'nome igual a palavra reservada do JavaScript não atrapalha a junção', m);
+  }
   const erros = ['', 'ftp://arquivos.fornecedor.com.br', 'javascript:alert(1)', 'http://localhost:3000', 'http://intranet', 'x'.repeat(600) + '.com']
     .map(u => { try { site.normalizarUrl(u); return 'aceitou ' + u.slice(0, 40); } catch (e) { return e.code === 'URL' && e.status === 400 ? null : 'erro errado ' + e.code; } })
     .filter(Boolean);

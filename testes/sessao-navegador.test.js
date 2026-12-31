@@ -22,7 +22,7 @@ const usuario = { id: 1, nome: 'Cliente Teste', email: 'c@teste.com', plano: 'me
       const J = (o, s, h) => r.fulfill({ status: s || 200, headers: Object.assign({ 'content-type': 'application/json' }, cors, h || {}), body: JSON.stringify(o) });
       srv.chamadas.push(r.request().method() + ' ' + (reserva ? 'reserva' : '') + u.pathname);
       if (srv.modo === 'fora' || (srv.modo === 'reserva' && !reserva)) return r.abort('connectionfailed');
-      if (/health/.test(u.pathname)) return J({ status: 'ok', db: 'ok', config: { banco: true, jwt: true }, version: '3.9.0' });
+      if (/health/.test(u.pathname)) return J({ status: 'ok', db: 'ok', config: { banco: true, jwt: true }, version: '3.9.1' });
       if (srv.modo === 'reserva') return J({ error: 'Sessão inválida. Entre novamente.', code: 'TOKEN_INVALID' }, 401);
       if (srv.modo === 'bloqueio') return r.fulfill({ status: 401, contentType: 'text/html', body: '<h1>Acesso bloqueado pela rede</h1>' });
       if (srv.modo === 'encerrada') return J({ error: 'A senha desta conta foi trocada. Entre com a senha nova.', code: 'SESSAO_ENCERRADA' }, 401);

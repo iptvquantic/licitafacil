@@ -315,7 +315,7 @@ function mesclarFornecedores(lista) {
     CAMPOS_FORNECEDOR.forEach(function (c) {
       var v = f[c];
       if (!v) return;
-      cont[c] = cont[c] || {};
+      cont[c] = cont[c] || Object.create(null); // chaves vêm do texto lido: sem herdar nada do Object
       var k = c === 'nome' || c === 'especialidade' || c === 'endereco' ? chave(v) : digitos(v) || chave(v);
       if (!cont[c][k]) cont[c][k] = { v: v, n: 0 };
       cont[c][k].n++;
