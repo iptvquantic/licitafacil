@@ -8,6 +8,8 @@ on:
     - cron: '17 1,7,13,19 * * *'   # 4 vezes por dia (22:17, 04:17, 10:17 e 16:17 de Brasília)
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   ping:
     runs-on: ubuntu-latest

@@ -32,7 +32,19 @@ async function cotaUsada() {
   } catch (e) { return null; }
 }
 
+// a política de segurança do site (CSP) proíbe eval, que o waitForFunction do Playwright usa: aqui a espera é por evaluate
+function esperarSemEval(page) {
+  page.waitForFunction = async function (fn, arg, op) {
+    const fim = Date.now() + ((op && op.timeout) || 30000);
+    for (;;) {
+      if (await page.evaluate(fn, arg)) return;
+      if (Date.now() > fim) throw new Error('a condição não aconteceu a tempo: ' + String(fn).slice(0, 120));
+      await new Promise(r => setTimeout(r, 100));
+    }
+  };
+}
 function ligarConsole(page, rotulo) {
+  esperarSemEval(page);
   page.on('console', m => { if (m.type() === 'error' && !ignorar(m.text(), m.location().url)) errosConsole.push(rotulo + ': ' + m.text() + ' @ ' + (m.location().url || '').replace(SITE, '')); });
   page.on('pageerror', e => errosConsole.push(rotulo + ' (pageerror): ' + e.message));
 }
@@ -798,7 +810,20 @@ async function salvarCatalogo(page, area) {
     await m.waitForSelector('#imp-entrada-importar:not(.hidden)', { timeout: 10000 });
   }, m);
 
-  console.log('13) Exclusão dos fornecedores');
+  console.log('13) Senha trocada em outro lugar e exclusão dos fornecedores');
+  await passo('senha trocada: o aparelho antigo sai, diz o motivo e, ao entrar, volta para a mesma tela', async () => {
+    const antes = errosConsole.length;
+    await page.goto(SITE + '/#fornecedores');
+    await page.reload();
+    await page.waitForURL(/login\.html/, { timeout: 15000 });
+    esperar(/senha.*trocada/i.test(await texto(page, '#erro-msg')), 'motivo: ' + await texto(page, '#erro-msg'));
+    await page.fill('#email', email);
+    await page.fill('#senha', 'novasenha1');
+    await page.click('#btn-login');
+    await page.waitForURL(SITE + '/#fornecedores', { timeout: 15000 });
+    await page.waitForSelector('#lista-fornecedores .tabela');
+    errosConsole.splice(antes); // o 401 da sessão encerrada é esperado
+  }, page);
   await passo('excluir fornecedores até a lista ficar vazia', async () => {
     await page.goto(SITE + '/#fornecedores');
     await page.waitForSelector('#lista-fornecedores .tabela');

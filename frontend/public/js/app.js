@@ -2368,7 +2368,7 @@ function salvarPerfil(e) {
   if (!dados.nome) { showToast('Informe seu nome.', 'warning'); $('cfg-nome').focus(); return; }
   if (atual || nova) {
     if (!atual || !nova) { showToast('Para trocar a senha, preencha a senha atual e a nova.', 'warning'); return; }
-    if (nova.length < 6) { showToast('A nova senha precisa de pelo menos 6 caracteres.', 'warning'); $('cfg-senha-nova').focus(); return; }
+    if (nova.length < 8) { showToast('A nova senha precisa de pelo menos 8 caracteres.', 'warning'); $('cfg-senha-nova').focus(); return; }
     dados.senha_atual = atual;
     dados.senha_nova = nova;
   }
@@ -2378,7 +2378,7 @@ function salvarPerfil(e) {
     setLoading(btn, false);
     $('cfg-senha-atual').value = '';
     $('cfg-senha-nova').value = '';
-    showToast(dados.senha_nova ? 'Dados e senha atualizados.' : 'Dados atualizados.', 'success');
+    showToast(dados.senha_nova ? 'Dados e senha atualizados. Os outros aparelhos precisam entrar com a senha nova.' : 'Dados atualizados.', 'success');
     atualizarUsuario();
   }).catch(function (err) {
     setLoading(btn, false);
@@ -2776,7 +2776,7 @@ window.addEventListener('error', function (ev) {
 });
 
 // ─── Versão nova publicada: avisa para atualizar (a tela aberta há horas continua com o código antigo) ───
-var VERSAO_APP = '3.8.11'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
+var VERSAO_APP = '3.9.0'; // igual ao ?v= dos arquivos e à versão da API (conferido pelo teste testes/versao.test.js)
 function compararVersao(a, b) {
   var x = String(a || '0').split('.'), y = String(b || '0').split('.');
   for (var i = 0; i < 3; i++) {
@@ -2806,7 +2806,7 @@ function iniciar() {
   requireLogin(function (u, err) {
     mostrar('carregando-inicial', false);
     if (!u) {
-      html('banners', caixaErro(msgErro(err, 'Não consegui falar com o servidor agora.') + ' Ele pode estar iniciando.', 'tentar-de-novo', 'Tentar de novo'));
+      html('banners', caixaErro(msgErro(err, 'Não consegui falar com o servidor agora.') + (falhaDeRede(err) ? ' Continuo tentando e abro sozinho quando ele responder.' : ''), 'tentar-de-novo', 'Tentar agora'));
       return;
     }
     ESTADO.usuario = u;

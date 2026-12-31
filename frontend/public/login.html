@@ -7,7 +7,7 @@
   <title>Entrar — LicitaFácil</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/app.css?v=3.8.11">
+  <link rel="stylesheet" href="css/app.css?v=3.9.0">
   <style>
     body { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 16px; }
     body::before {
@@ -69,7 +69,7 @@
       font-weight: 500;
     }
   </style>
-  <script src="js/utils.js?v=3.8.11"></script>
+  <script src="js/utils.js?v=3.9.0"></script>
 </head>
 <body>
   <div class="auth-container">
@@ -119,31 +119,6 @@
     </div>
   </div>
 
-  <script>
-    // Redirecionar se já logado
-    redirectIfLoggedIn();
-
-    document.getElementById('form-login').addEventListener('submit', function(e) {
-      e.preventDefault();
-      var btn = document.getElementById('btn-login');
-      var errEl = document.getElementById('erro-msg');
-      errEl.style.display = 'none';
-
-      var email = document.getElementById('email').value.trim();
-      var senha = document.getElementById('senha').value;
-
-      setLoading(btn, true, 'Entrando...');
-
-      apiPost('/api/auth/login', { email: email, senha: senha }).then(function(data) {
-        showToast('Bem-vindo, ' + data.usuario.nome + '!', 'success');
-        localStorage.setItem('lf_token', data.token); setTimeout(function() { window.location.href = '/' ; }, 300);
-      }).catch(function(err) {
-        setLoading(btn, false, 'Entrar');
-        var msg = err && err.error ? err.error : 'Erro ao fazer login. Tente novamente.';
-        errEl.textContent = msg;
-        errEl.style.display = 'block';
-      });
-    });
-  </script>
+  <script src="js/entrada.js?v=3.9.0"></script>
 </body>
 </html>

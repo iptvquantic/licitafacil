@@ -7,12 +7,17 @@ const NAVEGADOR = process.env.CHROMIUM || undefined;
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const TEMAS = ['dark', 'light', 'matrix'];
 // Contraste só vale com a tela parada: espera as animações de entrada (finitas) terminarem
-function esperarAnimacoes(pg) {
-  return pg.waitForFunction(function () {
-    return document.getAnimations().every(function (a) {
-      return a.playState !== 'running' || (a.effect && a.effect.getTiming().iterations === Infinity);
-    });
-  }, null, { timeout: 5000 }).catch(function () { /* segue mesmo assim */ });
+// (por evaluate: a política de segurança do site, CSP, proíbe o eval do waitForFunction)
+async function esperarAnimacoes(pg) {
+  for (let i = 0; i < 50; i++) {
+    const parada = await pg.evaluate(function () {
+      return document.getAnimations().every(function (a) {
+        return a.playState !== 'running' || (a.effect && a.effect.getTiming().iterations === Infinity);
+      });
+    }).catch(function () { return false; });
+    if (parada) return;
+    await new Promise(r => setTimeout(r, 100));
+  }
 }
 (async () => {
   const b = await chromium.launch({ executablePath: NAVEGADOR });
@@ -109,7 +114,7 @@ function esperarAnimacoes(pg) {
     for (const pub of ['login', 'cadastro', 'planos', 'recuperar']) {
       await anon.goto(SITE + '/' + pub + '.html');
       await esperarAnimacoes(anon);
-      await anon.addScriptTag({ content: AXE });
+      await anon.evaluate(AXE + '; 0');
       const r = await anon.evaluate(async () => {
         const res = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'best-practice'], resultTypes: ['violations'] });
         return res.violations.filter(v => v.impact === 'serious' || v.impact === 'critical').map(v => v.impact + ' ' + v.id + ' (' + v.nodes.length + '): ' + v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | '));
@@ -128,7 +133,7 @@ function esperarAnimacoes(pg) {
       if (preparar) await preparar();
       await p.waitForTimeout(400);
       await esperarAnimacoes(p);
-      await p.addScriptTag({ content: AXE });
+      await p.evaluate(AXE + '; 0');
       const r = await p.evaluate(async () => {
         const res = await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'best-practice'], resultTypes: ['violations'] });
         return res.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')

@@ -52,10 +52,48 @@ function paginaPublica() {
 
 function erroPadrao(msg, code, status) { return { error: msg, code: code || 'ERRO', status: status || 0 }; }
 
+// ─── Sessão ────────────────────────────────────────────────
+// A sessão não vence com o uso: a API manda um token novo no cabeçalho X-Sessao e ele é guardado aqui.
+// Só estes códigos da API querem dizer que a sessão acabou mesmo; queda de internet, servidor fora ou uma página de
+// bloqueio no caminho (antivírus, rede da empresa) nunca tiram a pessoa da conta.
+var FIM_DA_SESSAO = ['AUTH_REQUIRED', 'TOKEN_EXPIRED', 'TOKEN_INVALID', 'USER_NOT_FOUND', 'SESSAO_ENCERRADA'];
+function falhaDeRede(err) { return !!err && (['REDE', 'TEMPO', 'SERVIDOR', 'RESERVA', 'INDISPONIVEL'].indexOf(err.code) >= 0 || err.status >= 500); }
+function lerToken() { try { return localStorage.getItem('lf_token') || null; } catch (e) { return null; } }
+function guardarToken(t) { try { localStorage.setItem('lf_token', t); } catch (e) { /* modo privado */ } }
+function encerrarSessao(motivo) {
+  try {
+    localStorage.removeItem('lf_token');
+    if (motivo) sessionStorage.setItem('lf_motivo', motivo);
+    sessionStorage.setItem('lf_voltar', window.location.hash || ''); // depois de entrar, volta para a mesma tela
+  } catch (e) { /* ignora */ }
+  window.location.href = '/login.html';
+}
+// depois do login: a tela em que a pessoa estava
+function entrarNoSistema(token) {
+  guardarToken(token);
+  var volta = '';
+  try { volta = sessionStorage.getItem('lf_voltar') || ''; sessionStorage.removeItem('lf_voltar'); sessionStorage.removeItem('lf_motivo'); } catch (e) { volta = ''; }
+  setTimeout(function () { window.location.href = '/' + (/^#[\w/-]*$/.test(volta) ? volta : ''); }, 300);
+}
+// Entrar: falha de rede tenta de novo sozinha (senha errada responde na hora). Se o servidor continuar fora, avisa e
+// entra assim que ele voltar, com o que já está digitado
+function apiEntrar(dados, avisar) {
+  var n = 0;
+  function tentar() {
+    return apiPost('/api/auth/login', dados, { timeout: 30000 }).catch(function (err) {
+      if (!falhaDeRede(err) || n >= 20) throw err;
+      n++;
+      avisar(n < 3 ? 'A conexão falhou. Tentando de novo…'
+        : 'O servidor do LicitaFácil não respondeu. Seus dados estão guardados: continuo tentando e entro sozinho assim que ele voltar. Se outros sites abrem e este não, confira antivírus, VPN ou a rede.');
+      return new Promise(function (ok) { setTimeout(ok, n < 3 ? 2000 * n : 10000); }).then(tentar);
+    });
+  }
+  return tentar();
+}
+
 function api(method, path, body, isFormData, opcoes) {
   opcoes = opcoes || {};
-  var token = null;
-  try { token = localStorage.getItem('lf_token'); } catch (e) { token = null; }
+  var token = lerToken();
   var headers = {};
   if (token) headers['Authorization'] = 'Bearer ' + token;
   var init = { method: method, headers: headers };
@@ -67,17 +105,25 @@ function api(method, path, body, isFormData, opcoes) {
   if (ctrl) { init.signal = ctrl.signal; timer = setTimeout(function () { ctrl.abort(); }, limite); }
   var tentativa = opcoes.tentativa || 0;
 
-  return escolherAPI().then(function (base) { return fetch(base + path, init); }).then(function (r) {
+  var usada = '';
+  return escolherAPI().then(function (base) { usada = base; return fetch(base + path, init); }).then(function (r) {
     if (timer) clearTimeout(timer);
+    // sessão renovada: guarda, a não ser que a pessoa tenha saído ou entrado em outra conta enquanto a resposta vinha
+    var nova = r.headers.get('X-Sessao');
+    if (nova && token && lerToken() === token) guardarToken(nova);
     return r.text().then(function (txt) {
       var data = null;
       try { data = txt ? JSON.parse(txt) : {}; } catch (e) { data = null; }
       if (r.status === 401) {
-        if (!paginaPublica()) {
-          try { localStorage.removeItem('lf_token'); } catch (e) { /* ignora */ }
-          window.location.href = '/login.html';
+        if (!data || !data.error) return Promise.reject(erroPadrao('Algo no caminho bloqueou o acesso ao servidor (código 401). Sua conta continua aberta: tente de novo em instantes ou por outra rede.', 'SERVIDOR', 503));
+        // o servidor reserva não reconhece a sessão do principal: não é o fim dela
+        if (data.code === 'TOKEN_INVALID' && usada && usada === API_RESERVA && !window.LF_API_URL) {
+          esquecerAPI();
+          return Promise.reject(erroPadrao('O servidor principal está fora do ar e o reserva não reconheceu esta sessão. Sua conta continua aberta: tente de novo em alguns minutos.', 'RESERVA', 503));
         }
-        return Promise.reject(data || erroPadrao('Sessão expirada. Entre novamente.', 'AUTH', 401));
+        data.status = 401;
+        if (!paginaPublica() && FIM_DA_SESSAO.indexOf(data.code) >= 0 && lerToken() === token) encerrarSessao(data.error);
+        return Promise.reject(data);
       }
       if (r.status === 402) {
         try { window.dispatchEvent(new CustomEvent('lf:plano-expirado', { detail: data })); } catch (e) { /* ignora */ }
@@ -295,19 +341,34 @@ function carregarTema() {
 }
 
 function requireLogin(callback) {
-  var token = lerPref('lf_token', '');
-  if (!token) { window.location.href = '/login.html'; return; }
-  apiGet('/api/auth/me').then(function (usuario) {
-    if (callback) callback(usuario);
-  }).catch(function (err) {
-    if (err && err.status === 401) return; // api() já redirecionou
-    if (callback) callback(null, err);
-  });
+  if (!lerToken()) { encerrarSessao(''); return; }
+  var n = 0;
+  (function tentar() {
+    apiGet('/api/auth/me').then(function (usuario) {
+      if (callback) callback(usuario);
+    }).catch(function (err) {
+      if (err && err.status === 401) return; // api() já levou para a página de entrada
+      if (callback) callback(null, err);
+      // servidor fora: continua tentando sozinho (5 s, 8 s, 12 s… até 30 s) e abre quando ele voltar
+      if (falhaDeRede(err)) setTimeout(tentar, Math.min(30000, 5000 * Math.pow(1.5, n++)));
+    });
+  })();
 }
 
+// Página de entrada com a conta ainda aberta neste aparelho: vai direto para o sistema (e espera o servidor, se ele estiver fora)
 function redirectIfLoggedIn() {
-  if (!lerPref('lf_token', '')) return;
-  apiGet('/api/auth/me').then(function () { window.location.href = '/'; }).catch(function () { /* fica na página */ });
+  var motivo = '';
+  try { motivo = sessionStorage.getItem('lf_motivo') || ''; sessionStorage.removeItem('lf_motivo'); } catch (e) { motivo = ''; }
+  var caixa = document.getElementById('erro-msg');
+  if (motivo && caixa) { caixa.textContent = motivo; caixa.style.display = 'block'; }
+  var n = 0;
+  (function tentar() {
+    if (!lerToken()) return;
+    apiGet('/api/auth/me').then(function () { window.location.href = '/'; }).catch(function (err) {
+      if (err && err.status === 401) { try { localStorage.removeItem('lf_token'); } catch (e) { /* ignora */ } return; }
+      if (falhaDeRede(err) && n < 40) setTimeout(tentar, Math.min(30000, 5000 * Math.pow(1.5, n++)));
+    });
+  })();
 }
 
 carregarTema();

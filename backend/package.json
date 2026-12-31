@@ -1,6 +1,6 @@
 {
   "name": "licitafacil-api",
-  "version": "3.8.11",
+  "version": "3.9.0",
   "description": "LicitaFácil API - SaaS de Gestão de Fornecedores com IA",
   "main": "src/server.js",
   "scripts": {

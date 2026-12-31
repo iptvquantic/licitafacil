@@ -32,7 +32,8 @@ const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
     }
     const p = await ctx.newPage();
     const erros = [];
-    p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) erros.push(m.text()); });
+    // o axe (ferramenta de teste) tenta baixar a folha das fontes e a política do site barra; o site não faz isso
+    p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Connecting to 'https:\/\/fonts\.googleapis\.com/.test(m.text())) erros.push(m.text()); });
     p.on('pageerror', e => erros.push('pageerror: ' + e.message));
     await p.goto(SITE + '/' + c.pagina);
     await p.waitForSelector('#aviso-servidor', { timeout: 30000 });
@@ -56,7 +57,7 @@ const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
         tema: document.documentElement.getAttribute('data-theme')
       };
     });
-    await p.addScriptTag({ content: AXE });
+    await p.evaluate(AXE + '; 0');
     const graves = await p.evaluate(async () => {
       const r = await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] } });
       return r.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')

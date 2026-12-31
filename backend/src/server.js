@@ -12,7 +12,7 @@ const { query } = require('./utils/db');
 const { migrar } = require('./utils/migrar');
 const indexacao = require('./services/indexacao.service');
 
-const VERSAO = '3.8.11';
+const VERSAO = '3.9.0';
 process.env.APP_VERSION = VERSAO;
 
 const app = express();
@@ -45,6 +45,7 @@ app.use(cors({
   origin: function (origem, cb) { cb(null, origemPermitida(origem)); },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token'],
+  exposedHeaders: ['X-Sessao'], // sessão renovada (o site guarda), também quando a API é a reserva em outro domínio
   maxAge: 86400
 }));
 

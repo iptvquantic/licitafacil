@@ -13,6 +13,11 @@ SaaS para equipes de compras e licitação: importe o catálogo do fornecedor (P
 
 Autenticação: JWT no `localStorage` + `Authorization: Bearer` (front e API em domínios diferentes).
 
+- **A sessão não vence com o uso** (`services/sessao.service.js`): o token vale 1 ano e, a cada dia de uso, a API manda um novo no cabeçalho `X-Sessao`, que o site guarda.
+- **Trocar a senha encerra as outras sessões na hora**: o token leva uma marca da senha atual; mudou a senha, os tokens antigos deixam de valer (o aparelho que trocou continua).
+- **Falha de internet não tira ninguém da conta** (`js/utils.js`): só os códigos de fim de sessão da API levam ao login; servidor fora, bloqueio no caminho ou reserva que não reconhece a sessão mostram o aviso e o site volta sozinho.
+- **Política de segurança (CSP)** em `frontend/vercel.json`: só roda script do próprio site. Por isso não há script dentro das páginas (as de entrada usam `js/entrada.js`). Precisou de um endereço novo (API, imagem, fonte)? Inclua lá.
+
 ## Rodar localmente
 
 ```bash

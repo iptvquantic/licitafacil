@@ -1,7 +1,7 @@
 // src/middleware/auth.js — JWT Bearer, plano ativo e acesso de administrador
 'use strict';
-const jwt = require('jsonwebtoken');
 const { query } = require('../utils/db');
+const sessao = require('../services/sessao.service');
 
 function emailsAdmin() {
   return String(process.env.ADMIN_EMAILS || '').split(',').map(function (e) { return e.trim().toLowerCase(); }).filter(Boolean);
@@ -37,17 +37,20 @@ async function requireAuth(req, res, next) {
     if (!token) return res.status(401).json({ error: 'Não autenticado', code: 'AUTH_REQUIRED' });
     let decoded;
     try {
-      decoded = jwt.verify(token, process.env.JWT_SECRET);
+      decoded = sessao.lerToken(token);
     } catch (err) {
       if (err.name === 'TokenExpiredError') return res.status(401).json({ error: 'Sessão expirada. Entre novamente.', code: 'TOKEN_EXPIRED' });
       return res.status(401).json({ error: 'Sessão inválida. Entre novamente.', code: 'TOKEN_INVALID' });
     }
     const result = await query(
-      'SELECT id, nome, email, plano, status, trial_fim, plano_inicio, plano_fim, criado_em FROM usuarios WHERE id = $1',
+      'SELECT id, nome, email, senha, plano, status, trial_fim, plano_inicio, plano_fim, criado_em FROM usuarios WHERE id = $1',
       [decoded.id]);
     if (!result.rows.length) return res.status(401).json({ error: 'Usuário não encontrado', code: 'USER_NOT_FOUND' });
     const u = result.rows[0];
     if (u.status === 'suspenso') return res.status(403).json({ error: 'Conta suspensa. Fale com o suporte.', code: 'CONTA_SUSPENSA' });
+    if (!sessao.valeParaSenhaAtual(decoded, u)) return res.status(401).json({ error: 'A senha desta conta foi trocada. Entre com a senha nova.', code: 'SESSAO_ENCERRADA' });
+    if (sessao.precisaRenovar(decoded)) sessao.enviarNova(res, u); // usou hoje: a validade recomeça
+    delete u.senha;
     u.admin = ehAdmin(u);
     u.acesso = statusAcesso(u);
     req.usuario = u;

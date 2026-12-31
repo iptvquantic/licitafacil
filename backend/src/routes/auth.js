@@ -3,26 +3,25 @@
 const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const { query } = require('../utils/db');
 const { requireAuth, requireAdmin, statusAcesso, ehAdmin } = require('../middleware/auth');
 const { PLANOS, diasRestantes, ativarPlano } = require('../services/planos.service');
 const email = require('../services/email.service');
+const sessao = require('../services/sessao.service');
 
 const router = express.Router();
 const TRIAL_DAYS = parseInt(process.env.TRIAL_DAYS || '15', 10);
 const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const SENHA_MINIMA = 8;
+// hash de um texto aleatório jogado fora: o login de um e-mail que não existe demora o mesmo que o de um que existe
+const HASH_DE_ESPERA = '$2a$12$nbXws1nXbaJeiiuNXs59M.cRzNRMm6fpHl.TBgdYIEhI6g.OeeaTe';
 
 // Limite só nas rotas sensíveis (login, cadastro e senha); /me fica livre
 const limiteSensivel = rateLimit({
   windowMs: 15 * 60 * 1000, max: 25, standardHeaders: true, legacyHeaders: false,
   message: { error: 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' }
 });
-
-function gerarToken(u) {
-  return jwt.sign({ id: u.id, email: u.email }, process.env.JWT_SECRET, { expiresIn: '7d' });
-}
 
 function hashToken(t) { return crypto.createHash('sha256').update(String(t)).digest('hex'); }
 
@@ -40,7 +39,7 @@ router.post('/cadastro', limiteSensivel, async (req, res) => {
     const mail = String(req.body.email || '').trim().toLowerCase();
     const senha = String(req.body.senha || '');
     if (!nome || !mail || !senha) return res.status(400).json({ error: 'Preencha nome, e-mail e senha.' });
-    if (senha.length < 6) return res.status(400).json({ error: 'A senha deve ter pelo menos 6 caracteres.' });
+    if (senha.length < SENHA_MINIMA) return res.status(400).json({ error: 'A senha deve ter pelo menos ' + SENHA_MINIMA + ' caracteres.' });
     if (!RE_EMAIL.test(mail)) return res.status(400).json({ error: 'E-mail inválido.' });
     const existe = await query('SELECT id FROM usuarios WHERE email = $1', [mail]);
     if (existe.rows.length) return res.status(409).json({ error: 'Este e-mail já tem conta. Use "Entrar" ou "Esqueceu a senha?".', code: 'EMAIL_EXISTE' });
@@ -50,7 +49,7 @@ router.post('/cadastro', limiteSensivel, async (req, res) => {
       "INSERT INTO usuarios (nome, email, senha, plano, status, trial_fim) VALUES ($1, $2, $3, 'trial', 'ativo', $4) RETURNING *",
       [nome, mail, senhaHash, trialFim]);
     const u = result.rows[0];
-    res.status(201).json({ ok: true, token: gerarToken(u), usuario: resumoUsuario(u) });
+    res.status(201).json({ ok: true, token: sessao.gerarToken(u), usuario: resumoUsuario(u) });
   } catch (err) {
     console.error('Erro no cadastro:', err.message);
     res.status(500).json({ error: 'Não foi possível criar a conta agora. Tente de novo em instantes.' });
@@ -63,12 +62,11 @@ router.post('/login', limiteSensivel, async (req, res) => {
     const senha = String(req.body.senha || '');
     if (!mail || !senha) return res.status(400).json({ error: 'Informe e-mail e senha.' });
     const result = await query('SELECT * FROM usuarios WHERE email = $1', [mail]);
-    if (!result.rows.length) return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
     const u = result.rows[0];
-    const ok = await bcrypt.compare(senha, u.senha);
-    if (!ok) return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
+    const ok = await bcrypt.compare(senha, u ? u.senha : HASH_DE_ESPERA);
+    if (!u || !ok) return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
     if (u.status === 'suspenso') return res.status(403).json({ error: 'Conta suspensa. Fale com o suporte.' });
-    res.json({ ok: true, token: gerarToken(u), usuario: resumoUsuario(u) });
+    res.json({ ok: true, token: sessao.gerarToken(u), usuario: resumoUsuario(u) });
   } catch (err) {
     console.error('Erro no login:', err.message);
     res.status(500).json({ error: 'Não foi possível entrar agora. Tente de novo em instantes.' });
@@ -122,7 +120,7 @@ router.post('/resetar', limiteSensivel, async (req, res) => {
     const token = String(req.body.token || '');
     const senha = String(req.body.senha || '');
     if (!token || !senha) return res.status(400).json({ error: 'Link inválido ou senha vazia.' });
-    if (senha.length < 6) return res.status(400).json({ error: 'A senha deve ter pelo menos 6 caracteres.' });
+    if (senha.length < SENHA_MINIMA) return res.status(400).json({ error: 'A senha deve ter pelo menos ' + SENHA_MINIMA + ' caracteres.' });
     const result = await query('SELECT id FROM usuarios WHERE reset_token = $1 AND reset_expiry > NOW()', [hashToken(token)]);
     if (!result.rows.length) return res.status(400).json({ error: 'Link inválido ou expirado. Peça um novo.' });
     await query('UPDATE usuarios SET senha = $1, reset_token = NULL, reset_expiry = NULL, atualizado_em = NOW() WHERE id = $2',
@@ -180,18 +178,22 @@ router.put('/perfil', requireAuth, async (req, res) => {
     const nova = String(req.body.senha_nova || '');
     const sets = [];
     const vals = [];
+    let novoHash = null;
     if (nome) { vals.push(nome); sets.push('nome = $' + vals.length); }
     if (atual || nova) {
       if (!atual || !nova) return res.status(400).json({ error: 'Para trocar a senha, preencha a atual e a nova.' });
-      if (nova.length < 6) return res.status(400).json({ error: 'A nova senha deve ter pelo menos 6 caracteres.' });
+      if (nova.length < SENHA_MINIMA) return res.status(400).json({ error: 'A nova senha deve ter pelo menos ' + SENHA_MINIMA + ' caracteres.' });
       const r = await query('SELECT senha FROM usuarios WHERE id = $1', [req.usuario.id]);
       if (!(await bcrypt.compare(atual, r.rows[0].senha))) return res.status(400).json({ error: 'Senha atual incorreta.' });
-      vals.push(await bcrypt.hash(nova, 12));
+      novoHash = await bcrypt.hash(nova, 12);
+      vals.push(novoHash);
       sets.push('senha = $' + vals.length);
     }
     if (!sets.length) return res.status(400).json({ error: 'Nada para salvar.' });
     vals.push(req.usuario.id);
     await query('UPDATE usuarios SET ' + sets.join(', ') + ', atualizado_em = NOW() WHERE id = $' + vals.length, vals);
+    // senha trocada: os outros aparelhos saem; este continua, com a sessão nova
+    if (novoHash) sessao.enviarNova(res, { id: req.usuario.id, email: req.usuario.email, senha: novoHash });
     res.json({ ok: true, msg: 'Dados atualizados.' });
   } catch (err) {
     console.error('Erro no perfil:', err.message);

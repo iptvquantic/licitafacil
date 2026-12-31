@@ -7,7 +7,7 @@
   <title>Criar conta — LicitaFácil</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/app.css?v=3.8.11">
+  <link rel="stylesheet" href="css/app.css?v=3.9.0">
   <style>
     body { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 16px; }
     body::before {
@@ -53,7 +53,7 @@
       box-shadow: 0 0 20px rgba(0,212,255,0.3);
     }
   </style>
-  <script src="js/utils.js?v=3.8.11"></script>
+  <script src="js/utils.js?v=3.9.0"></script>
 </head>
 <body>
   <div class="auth-container">
@@ -87,7 +87,7 @@
         </div>
         <div class="form-group">
           <label class="form-label" for="senha">Senha</label>
-          <input class="input" type="password" id="senha" placeholder="Mínimo 6 caracteres" autocomplete="new-password" required>
+          <input class="input" type="password" id="senha" placeholder="Mínimo 8 caracteres" autocomplete="new-password" required>
         </div>
 
         <div id="erro-msg" class="form-error" style="display:none;"></div>
@@ -105,37 +105,6 @@
     </div>
   </div>
 
-  <script>
-    redirectIfLoggedIn();
-
-    document.getElementById('form-cadastro').addEventListener('submit', function(e) {
-      e.preventDefault();
-      var btn = document.getElementById('btn-cadastro');
-      var errEl = document.getElementById('erro-msg');
-      errEl.style.display = 'none';
-
-      var nome  = document.getElementById('nome').value.trim();
-      var email = document.getElementById('email').value.trim();
-      var senha = document.getElementById('senha').value;
-
-      if (senha.length < 6) {
-        errEl.textContent = 'A senha deve ter pelo menos 6 caracteres';
-        errEl.style.display = 'block';
-        return;
-      }
-
-      setLoading(btn, true, 'Criando conta...');
-
-      apiPost('/api/auth/cadastro', { nome: nome, email: email, senha: senha }).then(function(data) {
-        showToast('Conta criada! Bem-vindo ao LicitaFácil!', 'success');
-        localStorage.setItem('lf_token', data.token); setTimeout(function() { window.location.href = '/' ; }, 300);
-      }).catch(function(err) {
-        setLoading(btn, false, 'Criar conta grátis');
-        var msg = err && err.error ? err.error : 'Erro ao criar conta. Tente novamente.';
-        errEl.textContent = msg;
-        errEl.style.display = 'block';
-      });
-    });
-  </script>
+  <script src="js/entrada.js?v=3.9.0"></script>
 </body>
 </html>
